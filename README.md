@@ -84,9 +84,9 @@ Rate changes apply to new runs and to **Reprice**. Each request keeps the rates 
 1. **Create** a CAD Quote Request:
    - Pick the Customer (and the Opportunity, if there is one).
    - Quantities are comma separated, e.g. `1,5,10,25,50`. The first one is the quoted quantity.
-2. **Attach** each assembly's PDF and STEP (and DXF) as rows in the Files table. Files that share an **assembly key** form one assembly:
-   - The key is prefilled from the file name.
-   - Each key may have one PDF, one STEP and one DXF. Extension case is ignored.
+2. **Upload** each assembly's PDF and STEP (and DXF): drop them anywhere on the form, on the upload area above the Files table, or click **Upload Files**. Each upload adds one row to the Files table. Files that share an **assembly key** form one assembly:
+   - The key is prefilled from the file name on save, and rows are sorted by key, then PDF, STEP, DXF.
+   - Each key may have one PDF, one STEP and one DXF. Extension case is ignored; other file types are refused.
    - A key must not contain `/`, `\` or `..`.
 3. **Generate**:
    - The status moves Queued → Processing → Ready for Review or Failed, and the form reloads when the job finishes.
@@ -103,6 +103,10 @@ Rate changes apply to new runs and to **Reprice**. Each request keeps the rates 
    - The Quotation is never submitted or sent.
    - Line rates share setup across the request's assemblies, so they hold only when all of them are ordered together; the tier table says so.
 7. **Open Quotation** and continue in ERPNext as usual.
+
+#### Uploading many files
+
+Select or drop all files at once; a new, unsaved request accepts them too (save it to fill kinds and keys). Uploads are private and attached to the request. A file already in the table is skipped, and types other than PDF, STEP and DXF are skipped with a notice. A saved request saves itself after the upload. The line above the table counts files, assemblies and kinds, and marks an assembly without a PDF or STEP in amber; it is a hint only, the review flags decide. Deleting a row keeps the file in the request's attachments; delete it there if it is not needed.
 
 A few cases behave differently:
 
@@ -171,6 +175,7 @@ Builder flags are dropped on each Reprice and raised again by the next Create Qu
   - `models.py`: dataclasses, including `Flag`.
 - `cad_quote/cad_quote/doctype/cad_quote_request/` is the main object in the Frappe layer:
   - The controller's whitelisted `generate()`, `reprice()`, `create_quotation()` and `clear_stored_override()` are the only server entry points the form (`cad_quote_request.js`) calls.
+  - `cad_quote_request_upload.js` (loaded through `doctype_js` in `hooks.py`) is the bulk uploader; it only adds `file` rows, and `files.py` derives kind and assembly key on save.
   - `cad_quote_request_list.js` sets the status colours.
 - `cad_quote/jobs.py` has `run_request`, the background job. It always ends in Ready for Review or Failed and publishes the realtime event `cad_quote_request_update`.
 - `cad_quote/quote_request/` holds the request helpers:

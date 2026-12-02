@@ -3,16 +3,23 @@ from pathlib import Path
 import frappe
 
 FILE_KINDS = {".pdf": "PDF", ".step": "STEP", ".stp": "STEP", ".dxf": "DXF"}
+KIND_ORDER = ("PDF", "STEP", "DXF")
 CONTENT_HASH_SUFFIX_LENGTH = 6
 FORBIDDEN_KEY_TEXT = ("/", "\\", "..")
 
 
 def get_file_doc(request, file_url: str):
-	"""The File behind a file row: attached to this request, or the current user's own unattached upload."""
-	name = frappe.db.get_value(
-		"File",
-		{"file_url": file_url, "attached_to_doctype": request.doctype, "attached_to_name": request.name},
-	) or frappe.db.get_value(
+	"""The File behind a file row: attached to this request, or the current user's own unattached upload.
+
+	Desk uploads to an unsaved request attach to its temporary name; Frappe relinks them after insert,
+	so the first validate looks them up by that name.
+	"""
+	attached = {"file_url": file_url, "attached_to_doctype": request.doctype}
+	name = frappe.db.get_value("File", {**attached, "attached_to_name": request.name})
+	temporary_name = request.get("__temporary_name")
+	if not name and temporary_name:
+		name = frappe.db.get_value("File", {**attached, "attached_to_name": temporary_name})
+	name = name or frappe.db.get_value(
 		"File", {"file_url": file_url, "attached_to_name": ["is", "not set"], "owner": frappe.session.user}
 	)
 	if not name:
@@ -45,22 +52,35 @@ def validate_assembly_key(row):
 		raise ValueError(f"File row {row.idx}: assembly key {key!r} must not contain /, \\ or ..")
 
 
+def set_file_kind(row):
+	"""Kind from the extension, any case; other extensions raise ValueError."""
+	path = Path(row.file or "")
+	row.kind = FILE_KINDS.get(path.suffix.lower())
+	if not row.kind:
+		raise ValueError(f"File row {row.idx}: {path.name} is not a PDF, STEP or DXF file; remove the row")
+
+
 def set_file_rows(request):
-	"""Kind and default assembly key per file row; a repeated key and kind raises ValueError."""
+	"""Kind and default assembly key per file row, rows sorted by key then kind.
+
+	A repeated key and kind raises ValueError, naming the rows as the user entered them.
+	"""
 	seen = {}
 	for row in request.files:
-		suffix = Path(row.file or "").suffix.lower()
-		row.kind = FILE_KINDS.get(suffix, "Other")
+		set_file_kind(row)
 		if not (row.assembly_key or "").strip():
 			row.assembly_key = get_default_assembly_key(get_file_doc(request, row.file))
 		validate_assembly_key(row)
-		slot = (row.assembly_key, suffix if row.kind == "Other" else row.kind)
+		slot = (row.assembly_key, row.kind)
 		if slot in seen:
 			raise ValueError(
-				f"File rows {seen[slot]} and {row.idx} are both {slot[1]} files of assembly "
+				f"File rows {seen[slot]} and {row.idx} are both {row.kind} files of assembly "
 				f"{row.assembly_key}; change one assembly key"
 			)
 		seen[slot] = row.idx
+	request.files.sort(key=lambda row: (row.assembly_key, KIND_ORDER.index(row.kind)))
+	for index, row in enumerate(request.files, start=1):
+		row.idx = index
 
 
 def get_file_paths(request) -> dict[str, Path]:
