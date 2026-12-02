@@ -65,3 +65,12 @@ def ca147_features(ca147_solids) -> dict:
 	from cad_quote.engine.sheet_metal import analyze_sheet_metal
 
 	return {part: analyze_sheet_metal(solid) for part, solid in ca147_solids.items()}
+
+
+@pytest.fixture(scope="session")
+def ca147_analyses() -> dict:
+	"""Pipeline analyses of both CA147 assemblies, keyed by base name."""
+	from cad_quote.engine.pipeline import analyze_assembly, group_by_assembly
+
+	groups = group_by_assembly(FIXTURES_DIR.iterdir())
+	return {name: analyze_assembly(files) for name, files in groups.items()}

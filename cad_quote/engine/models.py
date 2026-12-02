@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Literal
 
 
@@ -205,3 +206,37 @@ class AssemblyPrice:
 	profit: float
 	unit_price: float
 	quoted_unit_price: float
+
+
+@dataclass(frozen=True)
+class AssemblyFiles:
+	"""The customer files sharing one assembly base name."""
+
+	base_name: str
+	pdf: Path | None = None
+	step: Path | None = None
+	dxf: Path | None = None
+
+
+@dataclass(frozen=True)
+class AssemblyAnalysis:
+	"""Pricing inputs of one assembly with the review flags raised while deriving them.
+
+	weld_length is None when there is no STEP to estimate it from.
+	"""
+
+	drawing: DrawingFacts
+	parts: list[PartInput]
+	part_features: dict[str, SheetFeatures]
+	weld_length: Derived | None
+	duplicate_groups: list[list[str]]
+	flags: list[Flag]
+	dxf: DxfFacts | None = None
+
+	@property
+	def error_flags(self) -> list[Flag]:
+		return [flag for flag in self.flags if flag.severity == "error"]
+
+	@property
+	def has_errors(self) -> bool:
+		return bool(self.error_flags)
