@@ -11,9 +11,9 @@ EXPECTED_ERRORS = (DrawingParseError, StepReadError, ValueError)
 
 
 def get_assembly_files(paths: dict[str, Path]) -> dict[str, AssemblyFiles]:
-	"""Group files by their uploaded names, pointing each group at the files on disk.
+	"""Group files by staged name (assembly key + extension), pointing each group at the files on disk.
 
-	Uploaded names decide grouping because Frappe may rename the stored copy.
+	Staged names decide grouping because Frappe may rename the stored copy.
 	"""
 	groups = group_by_assembly(Path(name) for name in paths)
 	if not groups:

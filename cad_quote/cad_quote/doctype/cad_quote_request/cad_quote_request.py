@@ -1,11 +1,13 @@
 import json
 from collections import defaultdict
 from dataclasses import asdict
-from pathlib import Path
+from datetime import timedelta
 
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from frappe.utils import get_datetime, now_datetime
+from frappe.utils.background_jobs import is_job_enqueued
 
 from cad_quote.cad_quote.doctype.cad_quote_settings.cad_quote_settings import (
 	get_default_quantities,
@@ -14,8 +16,10 @@ from cad_quote.cad_quote.doctype.cad_quote_settings.cad_quote_settings import (
 )
 from cad_quote.engine.assembly import find_duplicate_groups
 from cad_quote.engine.costing import AssemblyRequest, price_tiers
-from cad_quote.engine.models import AssemblyAnalysis, RateCard
+from cad_quote.engine.models import AssemblyAnalysis, Flag, RateCard
 from cad_quote.engine.pipeline import flag_duplicate_groups
+from cad_quote.quote_request.files import set_file_rows
+from cad_quote.quote_request.overrides import dump_overrides, get_override_store, load_overrides
 from cad_quote.quote_request.rows import (
 	PART_INPUTS,
 	get_assembly_row,
@@ -27,9 +31,10 @@ from cad_quote.quote_request.rows import (
 	get_weld_override,
 )
 
-FILE_KINDS = {".pdf": "PDF", ".step": "STEP", ".stp": "STEP", ".dxf": "DXF"}
 ACTIVE_STATUSES = ("Queued", "Processing")
 JOB_TIMEOUT_SECONDS = 1800
+STALE_AFTER = timedelta(minutes=15)
+RESULT_TABLES = ("assemblies", "parts", "review_flags")
 
 
 class CADQuoteRequest(Document):
@@ -38,13 +43,13 @@ class CADQuoteRequest(Document):
 	def validate(self):
 		if not self.quantities:
 			self.quantities = ",".join(map(str, get_default_quantities()))
-		for row in self.files:
-			row.kind = FILE_KINDS.get(Path(row.file or "").suffix.lower(), "Other")
 		try:
 			self.get_quantities()
+			set_file_rows(self)
 			self.validate_overrides()
 		except ValueError as error:
 			frappe.throw(str(error), frappe.ValidationError)
+		self.record_overrides()
 
 	def validate_overrides(self):
 		for row in self.parts:
@@ -53,19 +58,41 @@ class CADQuoteRequest(Document):
 		for row in self.assemblies:
 			get_weld_override(row)
 
+	def record_overrides(self):
+		"""Keep overrides in their own store; a changed override reprices in the same save."""
+		before = self.get_doc_before_save()
+		previous = load_overrides(before.overrides if before else None)
+		store = get_override_store(previous, self.parts, self.assemblies)
+		self.overrides = dump_overrides(store)
+		if before and store != previous and self.parts and self.status not in ACTIVE_STATUSES:
+			self.set_effective_values()
+			self.set_result(get_rate_card(), raise_price_errors=True)
+
 	def get_quantities(self) -> list[int]:
 		"""Quantity breaks to price, first one is the quoted quantity."""
 		return parse_quantities(self.quantities)
 
+	@property
+	def job_id(self) -> str:
+		return f"cad_quote:{self.name}"
+
+	def is_job_stale(self, modified) -> bool:
+		"""Queued or Processing without a live job and without an update for STALE_AFTER."""
+		return get_datetime(modified) < now_datetime() - STALE_AFTER and not is_job_enqueued(self.job_id)
+
 	@frappe.whitelist(methods=["POST"])
 	def generate(self):
-		"""Queue parsing and pricing; a request already queued or running is not queued again."""
+		"""Queue parsing and pricing; a live queued or running job is not queued again, a stale one is."""
 		if not self.files:
 			frappe.throw(_("Attach the drawing PDF and STEP files first."), frappe.ValidationError)
-		status = frappe.db.get_value(self.doctype, self.name, "status", for_update=True)
+		status, modified = frappe.db.get_value(
+			self.doctype, self.name, ["status", "modified"], for_update=True
+		)
 		if status in ACTIVE_STATUSES:
-			frappe.msgprint(_("This request is already {0}.").format(_(status)))
-			return
+			if not self.is_job_stale(modified):
+				frappe.msgprint(_("This request is already {0}.").format(_(status)))
+				return
+			frappe.logger("cad_quote").warning(f"{self.name}: {status} job is stale; queuing it again")
 		self.status = "Queued"
 		self.error = None
 		self.save()
@@ -74,67 +101,64 @@ class CADQuoteRequest(Document):
 			queue="long",
 			timeout=JOB_TIMEOUT_SECONDS,
 			request_name=self.name,
-			job_id=f"cad_quote:{self.name}",
+			job_id=self.job_id,
 			deduplicate=True,
 			enqueue_after_commit=True,
 		)
 
 	@frappe.whitelist(methods=["POST"])
 	def reprice(self):
-		"""Price again from the stored part rows and overrides, without re-parsing the files."""
-		if self.status == "Failed" or not self.parts:
-			frappe.throw(_("Only a parsed request without errors can be repriced."), frappe.ValidationError)
+		"""Price again from the stored rows and overrides with the CURRENT settings, without re-parsing.
+
+		Rewrites rate_card_snapshot; a request still being processed or without part rows is refused.
+		"""
+		if self.status in ACTIVE_STATUSES:
+			frappe.throw(
+				_("This request is {0}; wait for it, or click Generate if the run stopped.").format(
+					_(self.status)
+				),
+				frappe.ValidationError,
+			)
+		if not self.parts:
+			frappe.throw(
+				_("There are no part rows to price; generate the request first."), frappe.ValidationError
+			)
 		self.set_effective_values()
-		try:
-			self.set_prices(get_rate_card())
-		except ValueError as error:
-			frappe.throw(str(error), frappe.ValidationError)
+		self.set_result(get_rate_card(), raise_price_errors=True)
 		self.save()
 
-	def get_file_paths(self) -> dict[str, Path]:
-		"""Uploaded file name to on-disk path for each attached file."""
-		paths = {}
-		for row in self.files:
-			file_doc = frappe.get_doc("File", self.get_file_doc_name(row.file))
-			path = Path(file_doc.get_full_path())
-			if file_doc.file_name in paths:
-				raise ValueError(f"{file_doc.file_name} is attached twice")
-			if not path.is_file():
-				raise ValueError(f"{file_doc.file_name}: file is missing on disk")
-			paths[file_doc.file_name] = path
-		return paths
-
-	def get_file_doc_name(self, file_url: str) -> str:
-		attached = {"attached_to_doctype": self.doctype, "attached_to_name": self.name}
-		name = frappe.db.get_value("File", {"file_url": file_url, **attached}) or frappe.db.get_value(
-			"File", {"file_url": file_url}
-		)
-		if not name:
-			raise ValueError(f"{file_url}: attached file not found")
-		return name
-
 	def rebuild(self, analyses: dict[str, AssemblyAnalysis]):
-		"""Replace assemblies, parts and flags with fresh analysis rows, keeping recorded overrides."""
-		part_overrides = {
-			row.part_number: {f"{field}_override": row.get(f"{field}_override") for field in PART_INPUTS}
-			for row in self.parts
-		}
-		weld_overrides = {row.drawing_number: row.weld_override for row in self.assemblies}
-		for table in ("assemblies", "parts", "review_flags"):
+		"""Replace assemblies, parts and flags with fresh analysis rows and re-apply recorded overrides."""
+		store = load_overrides(self.overrides)
+		for table in RESULT_TABLES:
 			self.set(table, [])
 		for drawing_number, analysis in analyses.items():
 			self.append(
 				"assemblies",
-				{**get_assembly_row(analysis), "weld_override": weld_overrides.get(drawing_number)},
+				{**get_assembly_row(analysis), "weld_override": store["welds"].get(drawing_number)},
 			)
 			for part in analysis.parts:
-				self.append(
-					"parts", {**get_part_row(analysis, part), **part_overrides.get(part.part_number, {})}
-				)
+				row = self.append("parts", get_part_row(analysis, part))
+				self.apply_part_overrides(row, store["parts"].get(part.part_number))
 			for flag in analysis.flags:
 				self.append("review_flags", get_flag_row(flag, drawing_number))
 		self.set_duplicates(analyses)
 		self.set_effective_values()
+
+	def apply_part_overrides(self, row, recorded: dict | None):
+		"""Recorded overrides apply only to the revision they were entered for."""
+		if not recorded:
+			return
+		if recorded["revision"] != row.revision:
+			message = (
+				f"overrides recorded for revision {recorded['revision']} not applied to revision "
+				f"{row.revision}; check the part and enter them again"
+			)
+			flag = Flag("OVERRIDE_REVISION_CHANGED", "warn", message, row.part_number)
+			self.append("review_flags", get_flag_row(flag, row.assembly))
+			return
+		for field in PART_INPUTS:
+			row.set(f"{field}_override", recorded.get(field))
 
 	def set_duplicates(self, analyses: dict[str, AssemblyAnalysis]):
 		"""Point each later copy of identical geometry at the first part, which pays the setup."""
@@ -226,7 +250,7 @@ class CADQuoteRequest(Document):
 			row.part_cost = part_costs[row.part_number]
 		self.rate_card_snapshot = json.dumps(asdict(card), indent=1)
 
-	def set_result(self, card: RateCard):
+	def set_result(self, card: RateCard, raise_price_errors: bool = False):
 		"""Ready for Review with prices, or Failed when error flags or the inputs refuse a price."""
 		summary = self.get_error_flag_summary()
 		if summary:
@@ -235,13 +259,21 @@ class CADQuoteRequest(Document):
 		try:
 			self.set_prices(card)
 		except ValueError as error:
+			if raise_price_errors:
+				frappe.throw(str(error), frappe.ValidationError)
 			self.mark_failed(str(error))
 			return
 		self.status = "Ready for Review"
+		self.error = None
 
 	def mark_failed(self, message: str, clear_rows: bool = False):
+		"""Failed never keeps a price; clear_rows also drops the analysis rows."""
 		self.status = "Failed"
 		self.error = message
+		for row in self.assemblies:
+			row.unit_price = row.quoted_unit_price = row.tier_prices = None
+		for row in self.parts:
+			row.part_cost = None
 		if clear_rows:
-			for table in ("assemblies", "parts", "review_flags"):
+			for table in RESULT_TABLES:
 				self.set(table, [])

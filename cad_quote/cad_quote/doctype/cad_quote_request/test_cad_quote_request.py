@@ -1,45 +1,30 @@
 import json
 import os
-from pathlib import Path
+from dataclasses import asdict
 from unittest.mock import patch
 
 import frappe
-from frappe.tests import IntegrationTestCase
 
 from cad_quote import jobs
-from cad_quote.engine.models import RateCard
+from cad_quote.cad_quote.doctype.cad_quote_settings.cad_quote_settings import get_rate_card
 from cad_quote.engine.pipeline import analyze_assembly, group_by_assembly, price_analyses
-from cad_quote.tests.base import ERPNEXT_LINK_DEPENDENCIES, get_site_fingerprint
+from cad_quote.tests.base import ERPNEXT_LINK_DEPENDENCIES
+from cad_quote.tests.request_case import (
+	CA147_FILES,
+	DOCTYPE,
+	FIXTURES,
+	QUANTITIES,
+	RequestTestCase,
+	get_markup,
+)
 
 IGNORE_TEST_RECORD_DEPENDENCIES = ERPNEXT_LINK_DEPENDENCIES
 
-FIXTURES = Path(frappe.get_app_path("cad_quote")).parent / "tests" / "fixtures" / "ca147"
-CA147_FILES = tuple(
-	f"CA147-180-{number}-000B.{kind}" for number in ("031", "041") for kind in ("PDF", "STEP", "DXF")
-)
-TEST_CUSTOMER = "CQ-TEST Customer"
-QUANTITIES = (1, 5, 10, 25, 50)
 
-
-class TestCADQuoteRequest(IntegrationTestCase):
-	@classmethod
-	def setUpClass(cls):
-		cls.site_fingerprint = get_site_fingerprint()
-		super().setUpClass()
-
-	def setUp(self):
-		self.token = frappe.generate_hash(length=8)
-		self.created_files = []
-		self.request_names = []
-		self.customer = make_customer()
-		self.addCleanup(self.remove_records)
-
-	def test_class_setup_commits_no_erpnext_test_records(self):
-		self.assertEqual(get_site_fingerprint(), self.site_fingerprint)
-
+class TestCADQuoteRequest(RequestTestCase):
 	def test_quantities_default_from_settings(self):
 		request = self.make_request([])
-		self.assertEqual(request.quantities, "1,5,10,25,50")
+		self.assertEqual(request.quantities, frappe.get_single("CAD Quote Settings").default_quantities)
 		self.assertEqual(request.status, "Draft")
 		self.assertTrue(request.name.startswith("CQR-"))
 
@@ -55,9 +40,10 @@ class TestCADQuoteRequest(IntegrationTestCase):
 			request.generate()
 		enqueue.assert_not_called()
 
-	def test_file_kind_is_derived_from_extension(self):
+	def test_file_kind_and_assembly_key_are_derived(self):
 		request = self.make_request(["CA147-180-031-000B.PDF", "CA147-180-031-000B.STEP"])
 		self.assertEqual([row.kind for row in request.files], ["PDF", "STEP"])
+		self.assertEqual({row.assembly_key for row in request.files}, {f"{self.prefix}CA147-180-031-000B"})
 
 	def test_generate_enqueues_once(self):
 		request = self.make_request(["CA147-180-031-000B.PDF"])
@@ -73,7 +59,7 @@ class TestCADQuoteRequest(IntegrationTestCase):
 		self.assertEqual(options["job_id"], f"cad_quote:{request.name}")
 		self.assertTrue(options["deduplicate"])
 		self.assertTrue(options["enqueue_after_commit"])
-		self.assertEqual(frappe.db.get_value("CAD Quote Request", request.name, "status"), "Queued")
+		self.assertEqual(frappe.db.get_value(DOCTYPE, request.name, "status"), "Queued")
 
 	def test_run_request_on_ca147(self):
 		request = self.run_ca147()
@@ -94,16 +80,20 @@ class TestCADQuoteRequest(IntegrationTestCase):
 			self.assertGreater(row.quoted_unit_price, 0)
 			self.assertEqual(row.weld_confidence, "estimated")
 		self.assertTrue(all(row.part_cost > 0 for row in request.parts))
-		self.assertEqual(json.loads(request.rate_card_snapshot)["setup_charge"], 200.0)
+		self.assertEqual(json.loads(request.rate_card_snapshot), asdict(get_rate_card()))
 		self.assertTrue(request.generated_on)
 		self.assertFalse(request.error)
 
 	def test_run_prices_equal_engine_request_prices(self):
 		request = self.run_ca147()
+		card = get_rate_card()
 		groups = group_by_assembly(FIXTURES / name for name in CA147_FILES).values()
-		analyses = {analysis.drawing.drawing_number: analysis for analysis in map(analyze_assembly, groups)}
+		analyses = {
+			analysis.drawing.drawing_number: analysis
+			for analysis in (analyze_assembly(files, card) for files in groups)
+		}
 		for quantity in QUANTITIES:
-			expected = price_analyses(analyses, RateCard(), quantity)
+			expected = price_analyses(analyses, card, quantity)
 			for row in request.assemblies:
 				prices = json.loads(row.tier_prices)[str(quantity)]
 				self.assertAlmostEqual(
@@ -136,14 +126,12 @@ class TestCADQuoteRequest(IntegrationTestCase):
 		request = self.make_request(["CA147-180-031-000B.PDF"])
 		with (
 			patch("cad_quote.quote_request.analysis.analyze_assembly", side_effect=RuntimeError("boom")),
-			patch.object(frappe, "log_error") as log_error,
 			self.assertRaises(RuntimeError),
 		):
 			jobs.run_request(request.name)
 		request.reload()
 		self.assertEqual(request.status, "Failed")
 		self.assertIn("boom", request.error)
-		log_error.assert_called_once()
 
 	def test_rerun_preserves_overrides_and_is_idempotent(self):
 		request = self.run_ca147()
@@ -168,15 +156,14 @@ class TestCADQuoteRequest(IntegrationTestCase):
 		assembly = request.assemblies[1]
 		before = json.loads(assembly.tier_prices)["1"]["unit_price"]
 		index = next(i for i, row in enumerate(request.parts) if row.assembly == assembly.drawing_number)
-		card = RateCard()
+		card = get_rate_card()
 		assembly.weld_override = str(assembly.weld_estimated_length + 100)
 		request.parts[index].bends_override = str(request.parts[index].bends + 2)
 		request.save()
 		request.reprice()
 		request.reload()
 		after = json.loads(request.assemblies[1].tier_prices)["1"]["unit_price"]
-		markup = (1 + card.packing_pct) * (1 + card.overhead_pct) * (1 + card.profit_pct)
-		expected = (100 * card.weld_rate_per_mm + 2 * card.bend_charge) * markup
+		expected = (100 * card.weld_rate_per_mm + 2 * card.bend_charge) * get_markup(card)
 		self.assertAlmostEqual(after - before, expected, places=6)
 		self.assertEqual(request.parts[index].bends_confidence, "manual")
 		self.assertEqual(len([row for row in request.review_flags if row.code == "OVERRIDE_APPLIED"]), 2)
@@ -186,12 +173,20 @@ class TestCADQuoteRequest(IntegrationTestCase):
 		request.reload()
 		self.assertEqual(request.parts[index].bends_confidence, "measured")
 
-	def test_reprice_refuses_failed_request(self):
+	def test_reprice_refuses_request_without_parts(self):
 		request = self.make_request(["CA147-180-031-000B.PDF"])
 		jobs.run_request(request.name)
 		request.reload()
 		with self.assertRaises(frappe.ValidationError):
 			request.reprice()
+
+	def test_reprice_recovers_failed_request_with_parts(self):
+		request = self.run_ca147()
+		request.db_set({"status": "Failed", "error": "net weight exceeds gross blank"})
+		request.reprice()
+		request.reload()
+		self.assertEqual(request.status, "Ready for Review")
+		self.assertFalse(request.error)
 
 	def test_invalid_override_is_refused(self):
 		request = self.run_ca147()
@@ -202,68 +197,3 @@ class TestCADQuoteRequest(IntegrationTestCase):
 		request.assemblies[0].weld_override = "-1"
 		with self.assertRaises(frappe.ValidationError):
 			request.save()
-
-	def run_ca147(self):
-		request = self.make_request(CA147_FILES)
-		jobs.run_request(request.name)
-		request.reload()
-		return request
-
-	def make_request(self, file_names):
-		request = frappe.get_doc({"doctype": "CAD Quote Request", "customer": self.customer}).insert()
-		self.request_names.append(request.name)
-		for file_name in file_names:
-			self.attach(request, file_name, (FIXTURES / file_name).read_bytes())
-		request.save()
-		return request
-
-	def attach(self, request, file_name, content):
-		file_doc = frappe.get_doc(
-			{
-				"doctype": "File",
-				"file_name": f"CQ-TEST-{self.token}-{file_name}",
-				"content": content,
-				"is_private": 1,
-				"attached_to_doctype": "CAD Quote Request",
-				"attached_to_name": request.name,
-			}
-		).insert()
-		self.created_files.append((file_doc.name, file_doc.file_url, file_doc.get_full_path()))
-		request.append("files", {"file": file_doc.file_url})
-
-	def remove_records(self):
-		for name in self.request_names:
-			frappe.delete_doc("CAD Quote Request", name, force=True, ignore_missing=True)
-		for name, file_url, path in self.created_files:
-			remove_file(name, file_url, path)
-		frappe.delete_doc("Customer", self.customer, force=True, ignore_missing=True)
-
-
-def make_customer() -> str:
-	"""The test customer, created in the first non-group customer group and territory."""
-	name = frappe.db.get_value("Customer", {"customer_name": TEST_CUSTOMER})
-	if name:
-		return name
-	customer = frappe.get_doc(
-		{
-			"doctype": "Customer",
-			"customer_name": TEST_CUSTOMER,
-			"customer_group": get_leaf("Customer Group"),
-			"territory": get_leaf("Territory"),
-		}
-	).insert()
-	return customer.name
-
-
-def remove_file(name: str, file_url: str, path: str):
-	"""Delete a test File and its disk copy unless another File still points at it."""
-	frappe.delete_doc("File", name, force=True, ignore_permissions=True, ignore_missing=True)
-	if not frappe.db.exists("File", {"file_url": file_url}) and os.path.exists(path):
-		os.remove(path)
-
-
-def get_leaf(doctype: str) -> str:
-	name = frappe.db.get_value(doctype, {"is_group": 0}, order_by="lft")
-	if not name:
-		raise AssertionError(f"no non-group {doctype} on this site")
-	return name

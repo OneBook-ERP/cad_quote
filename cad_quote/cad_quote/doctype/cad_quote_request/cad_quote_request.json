@@ -22,7 +22,8 @@
   "flags_section",
   "review_flags",
   "audit_section",
-  "rate_card_snapshot"
+  "rate_card_snapshot",
+  "overrides"
  ],
  "fields": [
   {
@@ -136,9 +137,19 @@
    "label": "Audit"
   },
   {
+   "description": "Rates used at the last pricing; repricing uses the current CAD Quote Settings and rewrites this",
    "fieldname": "rate_card_snapshot",
    "fieldtype": "Code",
    "label": "Rate Card Snapshot",
+   "no_copy": 1,
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "description": "Estimator overrides kept across re-runs, by part number (with revision) and drawing number",
+   "fieldname": "overrides",
+   "fieldtype": "Code",
+   "label": "Recorded Overrides",
    "no_copy": 1,
    "options": "JSON",
    "read_only": 1

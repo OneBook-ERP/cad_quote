@@ -1,0 +1,60 @@
+from pathlib import Path
+
+import frappe
+
+FILE_KINDS = {".pdf": "PDF", ".step": "STEP", ".stp": "STEP", ".dxf": "DXF"}
+CONTENT_HASH_SUFFIX_LENGTH = 6
+
+
+def get_file_doc(request, file_url: str):
+	"""The File behind a file row: attached to this request, or the current user's own unattached upload."""
+	name = frappe.db.get_value(
+		"File",
+		{"file_url": file_url, "attached_to_doctype": request.doctype, "attached_to_name": request.name},
+	) or frappe.db.get_value(
+		"File", {"file_url": file_url, "attached_to_name": ["is", "not set"], "owner": frappe.session.user}
+	)
+	if not name:
+		raise ValueError(f"{file_url}: no file attached to this request")
+	return frappe.get_doc("File", name)
+
+
+def get_default_assembly_key(file_doc) -> str:
+	"""Uploaded name without extension, minus the content-hash suffix Frappe adds on a name clash."""
+	stem = Path(file_doc.file_name).stem
+	suffix = (file_doc.content_hash or "")[-CONTENT_HASH_SUFFIX_LENGTH:]
+	if suffix and len(stem) > len(suffix) and stem.endswith(suffix):
+		return stem[: -len(suffix)]
+	return stem
+
+
+def get_staged_name(row) -> str:
+	"""Name the engine groups by: assembly key plus the file's extension."""
+	return f"{row.assembly_key.strip()}{Path(row.file).suffix}"
+
+
+def set_file_rows(request):
+	"""Kind and default assembly key per file row; a repeated key and extension raises ValueError."""
+	seen = {}
+	for row in request.files:
+		row.kind = FILE_KINDS.get(Path(row.file or "").suffix.lower(), "Other")
+		if not (row.assembly_key or "").strip():
+			row.assembly_key = get_default_assembly_key(get_file_doc(request, row.file))
+		staged_name = get_staged_name(row)
+		if staged_name in seen:
+			raise ValueError(
+				f"File rows {seen[staged_name]} and {row.idx} are both {staged_name}; change one assembly key"
+			)
+		seen[staged_name] = row.idx
+
+
+def get_file_paths(request) -> dict[str, Path]:
+	"""Assembly key plus extension to on-disk path for each file row."""
+	paths = {}
+	for row in request.files:
+		file_doc = get_file_doc(request, row.file)
+		path = Path(file_doc.get_full_path())
+		if not path.is_file():
+			raise ValueError(f"{file_doc.file_name}: file is missing on disk")
+		paths[get_staged_name(row)] = path
+	return paths

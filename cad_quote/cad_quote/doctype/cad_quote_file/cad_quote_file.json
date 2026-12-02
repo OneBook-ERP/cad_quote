@@ -6,7 +6,8 @@
  "engine": "InnoDB",
  "field_order": [
   "file",
-  "kind"
+  "kind",
+  "assembly_key"
  ],
  "fields": [
   {
@@ -23,6 +24,13 @@
    "label": "Kind",
    "options": "\nPDF\nSTEP\nDXF\nOther",
    "read_only": 1
+  },
+  {
+   "description": "Files sharing a key form one assembly; prefilled from the uploaded file name",
+   "fieldname": "assembly_key",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Assembly Key"
   }
  ],
  "index_web_pages_for_search": 0,
