@@ -98,3 +98,14 @@ class SheetFeatures:
 	blank_length_mm: Derived | None = None
 	blank_width_mm: Derived | None = None
 	unsupported_reason: str | None = None
+
+
+@dataclass(frozen=True)
+class DxfFacts:
+	"""What a DXF yields: cut data only when it is a true flat pattern."""
+
+	is_flat_pattern: bool
+	cut_length_mm: Derived | None
+	pierces: int | None
+	bbox_mm: tuple[float, float] | None
+	reason: str
