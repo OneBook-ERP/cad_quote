@@ -34,6 +34,7 @@ venv.bak/
 
 # Dependency directories
 node_modules/
+cad_quote/public/node_modules
 jspm_packages/
 
 # IDEs and editors

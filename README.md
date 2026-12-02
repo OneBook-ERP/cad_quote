@@ -37,6 +37,7 @@ Fabricators quote from engineering files. Someone opens the drawing, reads the b
 ## Requirements
 
 - Frappe and ERPNext v16, Python 3.14.
+- Node and Yarn, as for any bench: the app's `package.json` pins three.js for the Preview tab, and `bench get-app`/`install-app` run `yarn install` and build the assets. After pulling an update that changes `package.json` or `public/js`, run `yarn install` in `apps/cad_quote` and `bench build --app cad_quote`.
 - [India Compliance](https://github.com/resilient-tech/india-compliance) for GST handling (the app works without it, but tax selection then compares plain states).
 - Bench workers running, because parsing runs on the `long` queue.
 - Manufacturing Settings → **Enable Operations & Job Cards** turned on (ERPNext versions that have this setting), because the generated BOMs have operations. CAD Quote never changes it; Create Quotation refuses with "Enable 'Enable Operations & Job Cards' in Manufacturing Settings" until it is on.
@@ -103,6 +104,16 @@ Rate changes apply to new runs and to **Reprice**. Each request keeps the rates 
    - The Quotation is never submitted or sent.
    - Line rates share setup across the request's assemblies, so they hold only when all of them are ordered together; the tier table says so.
 7. **Open Quotation** and continue in ERPNext as usual.
+
+#### Previews
+
+The **Preview** tab shows each assembly side by side, so the drawing, the model and the BOM can be checked together. Pick an assembly at the top; its drawing number, revision and review flags are listed under it.
+
+- **3D Model** (STEP): drag to rotate, scroll to zoom, right-drag to pan; **Fit**, **Wireframe** and **Reset**. Each solid matched to a BOM part by mass has its own colour; an unmatched solid is grey. Hovering a solid names its part.
+- **DXF Drawing** and **Drawing PDF**: drag to pan, scroll or **+**/**−** to zoom, double-click or **Fit** to fit. The PDF has a sheet picker.
+- **BOM** under the panels: hovering a row highlights its solid in the 3D model, and the colour swatch matches the solid.
+
+Files are converted on the server (`cad_quote/engine/preview/`) and cached by the file's content hash, so a second view is instant and a replaced file is converted again. Only files in the request's Files table are shown, only to users who can read the request. Files above 50 MB, drawings above 200,000 entities and models above 300,000 triangles or 30 s are refused with a message in the panel. The tab loads nothing until it is opened, and three.js is loaded only then.
 
 #### Uploading many files
 
@@ -177,9 +188,11 @@ Builder flags are dropped on each Reprice and raised again by the next Create Qu
   - `costing.py`: rate card pricing and quantity tiers.
   - `pipeline.py`: one assembly end to end.
   - `models.py`: dataclasses, including `Flag`.
+  - `preview/`: DXF to SVG, STEP to mesh JSON, PDF page to PNG and the BOM-to-solid match for the Preview tab, each with size and time limits.
 - `cad_quote/cad_quote/doctype/cad_quote_request/` is the main object in the Frappe layer:
   - The controller's whitelisted `generate()`, `reprice()`, `create_quotation()` and `clear_stored_override()` are the only server entry points the form (`cad_quote_request.js`) calls.
   - `cad_quote_request_upload.js` (loaded through `doctype_js` in `hooks.py`) is the bulk uploader; it only adds `file` rows, and `files.py` derives kind and assembly key on save and owns the files digest (`has_files_changed`) that marks prices stale.
+  - `cad_quote_request_preview.js` (also via `doctype_js`) opens the Preview tab; the viewer itself is `cad_quote/public/js/cad_quote_viewer.bundle.js` and `public/js/cad_quote_viewer/`, loaded with `frappe.require`. Its only server calls are `cad_quote.quote_request.preview.get_preview_manifest` and `get_preview` (GET).
   - `cad_quote_request_list.js` sets the status colours.
 - `cad_quote/jobs.py` has `run_request`, the background job. It always ends in Ready for Review or Failed and publishes the realtime event `cad_quote_request_update`.
 - `cad_quote/quote_request/` holds the request helpers:
@@ -187,6 +200,7 @@ Builder flags are dropped on each Reprice and raised again by the next Create Qu
   - `analysis.py`: engine calls.
   - `rows.py`: row mapping and flags.
   - `overrides.py`: the override store, the single owner of overrides across re-runs.
+  - `preview.py`: the Preview tab endpoints (permission, Files-table check, size limit, cache).
 - `cad_quote/builders/` holds the Item, BOM and Quotation builders:
   - `build.py`, `items.py`, `boms.py`: Items and BOMs.
   - `quotation.py`, `drafts.py`: the draft Quotation.

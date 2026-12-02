@@ -10,6 +10,7 @@ dynamic = ["version"]
 dependencies = [
     # "frappe~=16.0.0" # Installed and managed by bench.
     "pdfplumber==0.11.11",
+    "pypdfium2==5.15.2",
     "ezdxf==1.4.5",
     "cadquery-ocp==8.0.1.1.0",
 ]
