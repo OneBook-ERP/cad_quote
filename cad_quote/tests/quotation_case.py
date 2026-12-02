@@ -153,7 +153,7 @@ def get_request_quotations(request_name: str) -> list[str]:
 
 def remove_preview_image_copies():
 	"""Disk copies of CQTEST- preview images no File points at; Frappe deletes them only after a commit."""
-	for path in Path(frappe.get_site_path("private", "files")).glob(f"{TEST_PREFIX}*.png"):
+	for path in Path(frappe.get_site_path("private", "files")).glob(f"*-{TEST_PREFIX}*.png"):
 		if not frappe.db.exists("File", {"file_url": f"/private/files/{path.name}"}):
 			path.unlink()
 

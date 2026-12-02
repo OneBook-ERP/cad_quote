@@ -56,7 +56,7 @@
 }
 
 .cq-header td {
-	padding-bottom: 5mm;
+	padding-bottom: 4mm;
 }
 .cq-company-name {
 	font-size: 15pt;
@@ -112,7 +112,7 @@
 
 .cq-parties td {
 	width: 50%;
-	padding: 4mm 6mm 4mm 0;
+	padding: 3mm 6mm 1mm 0;
 }
 .cq-party-name {
 	font-size: 11pt;
@@ -143,8 +143,8 @@
 .cq-design {
 	border: 1px solid var(--cq-hairline);
 	border-radius: 2mm;
-	padding: 3.5mm 4mm;
-	margin-bottom: 4mm;
+	padding: 3mm 4mm;
+	margin-bottom: 3.5mm;
 	break-inside: avoid;
 	page-break-inside: avoid;
 }
@@ -184,7 +184,7 @@
 }
 
 .cq-views {
-	margin-top: 3mm !important;
+	margin-top: 2.5mm !important;
 	table-layout: fixed;
 }
 .cq-view {
@@ -200,7 +200,7 @@
 	width: 40%;
 }
 .cq-frame {
-	height: 58mm;
+	height: 52mm;
 	background: #ffffff;
 	border: 1px solid var(--cq-hairline);
 	border-radius: 1.5mm;
@@ -222,12 +222,12 @@
 }
 
 .cq-specs {
-	margin-top: 3mm !important;
+	margin-top: 2.5mm !important;
 	background: var(--cq-surface);
 	border-radius: 1.5mm;
 }
 .cq-specs td {
-	padding: 2mm 3mm !important;
+	padding: 1.5mm 3mm !important;
 }
 .cq-description {
 	margin-top: 2mm;
@@ -300,11 +300,19 @@
 	text-align: left;
 	text-transform: uppercase;
 }
-.cq-tiers th:last-child,
-.cq-tiers td:last-child,
+.cq-tiers th,
+.cq-tiers td {
+	text-align: right;
+}
+.cq-tiers th:first-child,
+.cq-tiers td:first-child {
+	text-align: left;
+}
 .cq-tiers th:nth-child(2),
 .cq-tiers td:nth-child(2) {
-	text-align: right;
+	background: var(--cq-surface);
+	color: var(--cq-accent);
+	font-weight: 600;
 }
 .cq-tiers td {
 	padding: 0.7mm 2mm;

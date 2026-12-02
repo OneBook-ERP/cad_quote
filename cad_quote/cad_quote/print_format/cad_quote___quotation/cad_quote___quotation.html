@@ -3,6 +3,10 @@
 {%- set others = lines | rejectattr("design") | list -%}
 {%- set has_letter_head = letter_head and not no_letterhead -%}
 {%- set rounded = doc.rounded_total and doc.rounded_total != doc.grand_total -%}
+{%- set number_in_letter_head = has_letter_head and doc.name in letter_head -%}
+{%- set has_views = designs | selectattr("design.images") | list -%}
+{%- set discount_first = doc.discount_amount and doc.apply_discount_on == "Net Total" -%}
+{%- set discount_last = doc.discount_amount and not discount_first -%}
 <style>
 {% include "cad_quote/cad_quote/print_format/cad_quote___quotation/cad_quote___quotation.css" %}
 </style>
@@ -15,6 +19,10 @@
 {%- elif doc.docstatus == 2 -%}
 <span class="cq-badge cq-badge-danger">{{ _("Cancelled") }}</span>
 {%- endif -%}
+{%- endmacro -%}
+
+{%- macro discount_label() -%}
+{{ _("Discount") }}{% if doc.additional_discount_percentage %} ({{ doc.get_formatted("additional_discount_percentage") }}%){% endif %}
 {%- endmacro -%}
 
 {%- macro line_table(rows, title) -%}
@@ -76,10 +84,16 @@
 
 	<table class="cq-facts">
 		<tr>
-			{%- if has_letter_head %}
+			{%- if has_letter_head and not number_in_letter_head %}
 			<td>
 				<div class="cq-label">{{ _("Quotation") }}</div>
 				<div class="cq-value">{{ doc.name }} {{ status_badge() }}</div>
+			</td>
+			{%- endif %}
+			{%- if number_in_letter_head and doc.docstatus != 1 %}
+			<td>
+				<div class="cq-label">{{ _("Status") }}</div>
+				<div class="cq-value">{{ status_badge() }}</div>
 			</td>
 			{%- endif %}
 			<td>
@@ -125,7 +139,11 @@
 	{%- if designs %}
 	<section class="cq-section">
 		<h2 class="cq-section-title">{{ _("Designs quoted") }}</h2>
-		<p class="cq-intro">{{ _("Each design below is priced exactly as drawn. Please check the drawing number, revision and views against your drawings before you confirm.") }}</p>
+		<p class="cq-intro">{%- if has_views -%}
+		{{ _("Each design below is priced exactly as drawn. Please check the drawing number, revision and views against your drawings before you confirm.") }}
+		{%- else -%}
+		{{ _("Each design below is priced exactly as drawn. Please check the drawing number and revision against your drawings before you confirm.") }}
+		{%- endif -%}</p>
 		{%- for line in designs %}
 		{%- set design = line.design %}
 		<div class="cq-design">
@@ -194,13 +212,21 @@
 			</td>
 			<td class="cq-sums">
 				<table>
-					<tr><td>{{ _("Net total") }}</td><td class="cq-right">{{ doc.get_formatted("net_total") }}</td></tr>
 					{%- if doc.discount_amount %}
-					<tr><td>{{ _("Discount") }}</td><td class="cq-right">− {{ doc.get_formatted("discount_amount") }}</td></tr>
+					<tr><td>{{ _("Total") }}</td><td class="cq-right">{{ doc.get_formatted("total") }}</td></tr>
+					{%- endif %}
+					{%- if discount_first %}
+					<tr><td>{{ discount_label() }}</td><td class="cq-right">− {{ doc.get_formatted("discount_amount") }}</td></tr>
+					{%- endif %}
+					{%- if not discount_last %}
+					<tr><td>{{ _("Net total") }}</td><td class="cq-right">{{ doc.get_formatted("net_total") }}</td></tr>
 					{%- endif %}
 					{%- for tax in doc.taxes if tax.tax_amount %}
 					<tr><td>{{ tax.description | e }}</td><td class="cq-right">{{ tax.get_formatted("tax_amount", doc) }}</td></tr>
 					{%- endfor %}
+					{%- if discount_last %}
+					<tr><td>{{ discount_label() }}</td><td class="cq-right">− {{ doc.get_formatted("discount_amount") }}</td></tr>
+					{%- endif %}
 					<tr class="{{ '' if rounded else 'cq-grand' }}"><td>{{ _("Grand total") }}</td><td class="cq-right">{{ doc.get_formatted("grand_total") }}</td></tr>
 					{%- if rounded %}
 					<tr><td>{{ _("Rounding adjustment") }}</td><td class="cq-right">{{ doc.get_formatted("rounding_adjustment") }}</td></tr>

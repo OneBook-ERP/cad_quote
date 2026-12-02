@@ -26,8 +26,11 @@ class TestQuotationRefresh(QuotationTestCase):
 		self.assertIn("ordered together", quotation.cq_tier_table)
 		for row in request.assemblies:
 			self.assertIn(escape_html(row.item_code), quotation.cq_tier_table)
-		for quantity in request.get_quantities():
-			self.assertIn(f"<td>{quantity}</td>", quotation.cq_tier_table)
+		first, *others = request.get_quantities()
+		self.assertIn(f"<th>Qty {first} (quoted)</th>", quotation.cq_tier_table)
+		for quantity in others:
+			self.assertIn(f"<th>Qty {quantity}</th>", quotation.cq_tier_table)
+		self.assertEqual(quotation.cq_tier_table.count("<tr>"), 1 + len(request.assemblies))
 		html = frappe.get_print("Quotation", quotation.name, print_format="Standard", no_letterhead=1)
 		self.assertIn(escape_html(request.assemblies[0].item_code), html)
 		self.assertIn("Quantity Breaks", html)

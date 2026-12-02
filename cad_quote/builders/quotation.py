@@ -6,11 +6,11 @@ from frappe.utils import add_days, cint, getdate, today
 
 from cad_quote.builders.build import build_items_and_boms, validate_buildable, validate_current_prices
 from cad_quote.builders.drafts import find_draft_quotation
-from cad_quote.builders.rendering import get_flag_text, get_tier_table
+from cad_quote.builders.rendering import get_flag_text, get_material, get_thickness_text, get_tier_table
 from cad_quote.builders.revisions import get_previous_revision_flag
 from cad_quote.builders.taxes import get_tax_decision
 from cad_quote.engine.models import Flag
-from cad_quote.printing.images import add_preview_images
+from cad_quote.printing.images import attach_quotation_images, render_preview_images
 from cad_quote.quote_request.files import validate_files_unchanged
 from cad_quote.quote_request.rows import QUOTATION_FLAGS, get_flag_row
 
@@ -57,8 +57,10 @@ def create_quotation(request) -> str:
 	validate_buildable(request)
 	find_draft_quotation(request)
 	build_items_and_boms(request)
-	add_preview_images(request)
-	return upsert_quotation(request)
+	images = render_preview_images(request)
+	name = upsert_quotation(request)
+	attach_quotation_images(name, images)
+	return name
 
 
 def upsert_quotation(request) -> str:
@@ -155,6 +157,7 @@ def set_quotation_items(quotation, request):
 	kept = [line for line in quotation.items if line.cq_request != request.name or line.item_code in wanted]
 	quotation.set("items", kept)
 	quantity = request.get_quantities()[0]
+	material = get_material(request)
 	for row in request.assemblies:
 		line = owned.get(row.item_code)
 		if line is None:
@@ -174,7 +177,8 @@ def set_quotation_items(quotation, request):
 				"discount_amount": 0,
 				"margin_type": None,
 				"margin_rate_or_amount": 0,
-				"image": frappe.db.get_value("Item", row.item_code, "image"),
+				"cq_material": material,
+				"cq_thickness": get_thickness_text(request, row.drawing_number),
 				"cq_review_flags": get_flag_text(flags),
 				"cq_request": request.name,
 			}

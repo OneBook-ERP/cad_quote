@@ -98,6 +98,22 @@ CUSTOM_FIELDS = {
 			"print_hide": 1,
 			"search_index": 1,
 		},
+		{
+			"fieldname": "cq_material",
+			"fieldtype": "Data",
+			"label": "Material",
+			"insert_after": "cq_request",
+			"read_only": 1,
+			"print_hide": 1,
+		},
+		{
+			"fieldname": "cq_thickness",
+			"fieldtype": "Data",
+			"label": "Sheet Thickness",
+			"insert_after": "cq_material",
+			"read_only": 1,
+			"print_hide": 1,
+		},
 	],
 }
 

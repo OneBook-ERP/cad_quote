@@ -24,7 +24,8 @@ class TestQuantityChanges(QuotationTestCase):
 		rates = {line.item_code: (line.qty, line.rate) for line in quotation.items}
 		for row in request.assemblies:
 			self.assertEqual(rates[row.item_code], (10, tier_ten[row.drawing_number]))
-		self.assertNotIn("<td>1</td>", quotation.cq_tier_table)
+		self.assertIn("<th>Qty 10 (quoted)</th>", quotation.cq_tier_table)
+		self.assertNotIn("<th>Qty 1</th>", quotation.cq_tier_table)
 
 	def test_prices_of_other_quantities_are_refused(self):
 		request = self.run_test_request()
