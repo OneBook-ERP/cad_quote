@@ -1,3 +1,4 @@
+from pathlib import Path
 from unittest.mock import patch
 
 import erpnext
@@ -5,10 +6,12 @@ import frappe
 
 from cad_quote.builders.items import upsert_item
 from cad_quote.engine.pipeline import analyze_assembly, group_by_assembly, price_analyses
+from cad_quote.printing import images
 from cad_quote.tests.item_bom_case import HSN_CODE, ITEM_PATTERN, OK_CHUTE, TEST_PREFIX, ItemBomTestCase
 from cad_quote.tests.request_case import FIXTURES
 
 QUOTATION = "cad_quote.builders.quotation"
+IMAGES = "cad_quote.printing.images"
 TAXES = "cad_quote.builders.taxes"
 TAX_TEMPLATE_TITLE = "Output GST In-state"
 REJECTION_CHUTE = f"{TEST_PREFIX}CA147-180-031-000"
@@ -20,9 +23,20 @@ class QuotationTestCase(ItemBomTestCase):
 	"""ItemBomTestCase plus mocked tax template settings and removal of every CQTEST- Quotation."""
 
 	def setUp(self):
+		self.addCleanup(remove_preview_image_copies)
 		super().setUp()
 		self.addCleanup(remove_test_quotations)
 		self.patch_tax_template(get_tax_template())
+		self.patch_drawing_numbers()
+
+	def patch_drawing_numbers(self):
+		"""Test rows carry CQTEST- drawing numbers, so the drawing number read from each PDF gets it too."""
+		read = images.get_drawing_number
+		patcher = patch(
+			f"{IMAGES}.get_drawing_number", side_effect=lambda file_doc: f"{TEST_PREFIX}{read(file_doc)}"
+		)
+		patcher.start()
+		self.addCleanup(patcher.stop)
 
 	def patch_tax_template(
 		self, template: str | None, in_state: str | None = None, out_of_state: str | None = None
@@ -135,6 +149,13 @@ def get_request_quotations(request_name: str) -> list[str]:
 		pluck="parent",
 		distinct=True,
 	)
+
+
+def remove_preview_image_copies():
+	"""Disk copies of CQTEST- preview images no File points at; Frappe deletes them only after a commit."""
+	for path in Path(frappe.get_site_path("private", "files")).glob(f"{TEST_PREFIX}*.png"):
+		if not frappe.db.exists("File", {"file_url": f"/private/files/{path.name}"}):
+			path.unlink()
 
 
 def remove_test_quotations():

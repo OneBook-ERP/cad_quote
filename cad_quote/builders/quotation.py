@@ -10,6 +10,7 @@ from cad_quote.builders.rendering import get_flag_text, get_tier_table
 from cad_quote.builders.revisions import get_previous_revision_flag
 from cad_quote.builders.taxes import get_tax_decision
 from cad_quote.engine.models import Flag
+from cad_quote.printing.images import add_preview_images
 from cad_quote.quote_request.files import validate_files_unchanged
 from cad_quote.quote_request.rows import QUOTATION_FLAGS, get_flag_row
 
@@ -38,7 +39,7 @@ PARTY_FIELDS = (
 
 
 def create_quotation(request) -> str:
-	"""Gate, build Items and BOMs, then create or refresh the draft Quotation, all in one transaction.
+	"""Gate, build Items, BOMs and drawing previews, then create or refresh the draft Quotation, in one transaction.
 
 	Lock order: request row, Quotation lookup, Items, BOMs. The request row lock comes first and
 	serialises clicks on one request. Errors propagate so Frappe rolls everything back; nothing commits.
@@ -56,6 +57,7 @@ def create_quotation(request) -> str:
 	validate_buildable(request)
 	find_draft_quotation(request)
 	build_items_and_boms(request)
+	add_preview_images(request)
 	return upsert_quotation(request)
 
 
@@ -172,6 +174,7 @@ def set_quotation_items(quotation, request):
 				"discount_amount": 0,
 				"margin_type": None,
 				"margin_rate_or_amount": 0,
+				"image": frappe.db.get_value("Item", row.item_code, "image"),
 				"cq_review_flags": get_flag_text(flags),
 				"cq_request": request.name,
 			}

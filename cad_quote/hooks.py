@@ -92,10 +92,12 @@ doctype_js = {
 # ----------
 
 # add methods and filters to jinja environment
-# jinja = {
-# 	"methods": "cad_quote.utils.jinja_methods",
-# 	"filters": "cad_quote.utils.jinja_filters"
-# }
+jinja = {
+	"methods": [
+		"cad_quote.printing.jinja.get_cad_quote_lines",
+		"cad_quote.printing.jinja.get_cad_drawing_images",
+	]
+}
 
 # Installation
 # ------------

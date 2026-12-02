@@ -98,7 +98,7 @@ Rate changes apply to new runs and to **Reprice**. Each request keeps the rates 
    - Saving an override reprices immediately.
    - Weld length is an estimate until you enter a **Weld Override** on the assembly.
 5. **Reprice** prices again with the current CAD Quote Settings, without re-reading the files.
-6. **Create Quotation** (after a confirm dialog) builds the Items and BOMs and creates or refreshes the draft Quotation. It needs Quotation create/write, Item create/write and BOM create/submit/cancel permission (System Manager, or Sales User together with Manufacturing User/Item Manager roles):
+6. **Create Quotation** (after a confirm dialog) builds the Items, BOMs and drawing preview images and creates or refreshes the draft Quotation. It needs Quotation create/write, Item create/write and BOM create/submit/cancel permission (System Manager, or Sales User together with Manufacturing User/Item Manager roles):
    - Quotation lines generated from this request are refreshed.
    - Lines you added yourself are kept.
    - The Quotation is never submitted or sent.
@@ -115,6 +115,21 @@ The **Preview** tab shows each assembly side by side, so the drawing, the model 
 
 Files are converted on the server (`cad_quote/engine/preview/`) and cached by the file's content hash, so a second view is instant and a replaced file is converted again. Only files in the request's Files table are shown, only to users who can read the request. Files above 50 MB, drawings above 200,000 entities and models above 300,000 triangles or 30 s are refused with a message in the panel. The tab loads nothing until it is opened, and three.js is loaded only then.
 
+#### Print format
+
+The app ships the Jinja print format **CAD Quote - Quotation** for getting the customer's confirmation of the exact design. Its folder is `cad_quote/cad_quote/print_format/cad_quote___quotation/` (Frappe looks for the `.html` under `frappe.scrub` of the name) and it syncs on migrate. PDFs use the Chrome engine. Layout, as the CA147 sample prints it on two A4 pages:
+
+- **Header**: company name and address (or your letter head, then the quotation number moves into the facts strip), quotation number with a Draft or Cancelled badge, then date, valid till, currency and total; then the customer with billing address, contact and a shipping address when it differs.
+- **Designs quoted**: one card per line whose Item has a drawing number: name, drawing number with a revision badge, amount and qty × rate, a shaded isometric 3D view (from the STEP) beside drawing sheet 1 (from the PDF), then item code, material, sheet thickness, quantity and unit rate. A card never splits across pages; the sample has one card on page 1 and the second on page 2.
+- Lines without a drawing print in a plain table (**Other items**, or **Items** when there are no cards), so a Quotation not made by CAD Quote prints as a normal quotation.
+- **Totals** with each non-zero tax row (none when there are no taxes), rounding and amount in words; **Quantity breaks**; **Terms and conditions**; and **Drawing revision confirmation**: each drawing number and revision with a "Confirmed by customer / Date" line.
+- PDF page footer: company, quotation number and page x of y.
+- Review flags, the request link and other internal values never print.
+
+To use it, open the Quotation, click **Print** and pick **CAD Quote - Quotation**. Quotation has no per-document print format, so CAD Quote never changes your default; to make it the default for every Quotation, set **Default Print Format** in **Customize Form → Quotation**.
+
+Create Quotation renders both images per assembly (cached in Redis by file content), attaches them to the assembly Item as private Files `<item code>-isometric.png` and `<item code>-sheet.png` (unchanged content keeps the existing File), and sets `Item.image` only while it is empty or still a CAD Quote preview, so ERPNext's "Quotation Modern with Images" shows the 3D view too. A rendering failure never stops the Quotation: it raises `PREVIEW_IMAGE_FAILED` and the card prints without images. For Items without attached previews (built before this feature) the print renders them from the request's files without storing anything. Your own formats can call the Jinja helpers `get_cad_quote_lines(doc)` and `get_cad_drawing_images(item_code)`.
+
 #### Uploading many files
 
 Select or drop all files at once; they upload one after another. A new, unsaved request accepts them too; save it once the upload finishes (saving is refused while files are uploading) to fill kinds and keys. Uploads are private and attached to the request. A file already in the table is skipped; uploading the same content again still creates a second attachment with the same URL. Types other than PDF, STEP and DXF are skipped with a notice. Uploading is off while the request is Queued or Processing. A saved request saves itself after the upload. If a file fails, the rest of that batch stops; the files that made it get rows, and a message lists the ones to add again. The line above the table counts files, assemblies and kinds, and marks an assembly without a PDF or STEP in amber; it is a hint only, the review flags decide.
@@ -127,7 +142,7 @@ A few cases behave differently:
 
 - **Error flags** block pricing and quoting. Fix the files and Generate again; Reprice cannot clear error flags.
 - **A stuck request.** A request left in Queued or Processing for 15 minutes shows **Generate Again**.
-- **Printing.** The Quantity Breaks table prints with the Standard print format. ERPNext's fixed formats such as Quotation Classic do not show custom fields, so pick Standard (or add the field to your own format). Review flags and the request link never print.
+- **Printing.** Print the Quotation with **CAD Quote - Quotation** (see Print format). The Quantity Breaks table also prints with the Standard print format; ERPNext's fixed formats such as Quotation Classic do not show custom fields. Review flags and the request link never print.
 - **Overrides from an earlier revision.** Part and weld overrides are not applied to a new revision; the request raises `OVERRIDE_REVISION_CHANGED` instead. Remove them with **Actions → Clear Old Override**.
 - **Changing Quantities** on a priced request reprices it on save. Create Quotation refuses prices that are not for the current quantities.
 - **A part in two assemblies.** An override typed on any row of a part number applies to all its rows; clear it on every row to remove it. Two different values are refused.
@@ -163,6 +178,7 @@ A few cases behave differently:
 | `BOM_KEPT` | info | builder | A changed BOM is still used elsewhere, so it stays active and the new BOM becomes the default. |
 | `ITEM_GEOMETRY_CHANGED` | error | builder | An Item of the same drawing and revision exists with other geometry; ask for a new revision or review the Item. |
 | `ITEM_SHARED_ACROSS_CUSTOMERS` | warn | builder | The Item was first built for another customer; its name is kept and the line uses this request's description. |
+| `PREVIEW_IMAGE_FAILED` | warn | builder | The 3D view or drawing sheet image of an assembly could not be made; the Quotation is built and its print shows no images for that design. |
 | `NO_TAX_TEMPLATE` | warn | builder | No tax template is configured in Settings at all, so the Quotation taxes were not set. |
 | `TAX_TEMPLATE_UNDETERMINED` | warn | builder | The location rule could not choose a template (missing address or GST State, export/SEZ customer, missing or unusable template); the message says which. No taxes were added by CAD Quote. |
 | `PREVIOUS_REVISION_QUOTED` | info | builder | Another revision of the drawing was quoted before. Shows that rate and the change. |
@@ -201,6 +217,7 @@ Builder flags are dropped on each Reprice and raised again by the next Create Qu
   - `rows.py`: row mapping and flags.
   - `overrides.py`: the override store, the single owner of overrides across re-runs.
   - `preview.py`: the Preview tab endpoints (permission, Files-table check, size limit, cache).
+- `cad_quote/printing/` holds the print side: `images.py` renders the isometric view (`engine/preview/isometric.py`) and sheet 1 and attaches them to Items; `jinja.py` has the print format's Jinja helpers. The format itself is in `cad_quote/cad_quote/print_format/cad_quote___quotation/` (`.json`, `.html`, `.css`).
 - `cad_quote/builders/` holds the Item, BOM and Quotation builders:
   - `build.py`, `items.py`, `boms.py`: Items and BOMs.
   - `quotation.py`, `drafts.py`: the draft Quotation.

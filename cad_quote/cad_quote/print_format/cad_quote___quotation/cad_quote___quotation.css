@@ -1,0 +1,354 @@
+.print-format {
+	font-size: 9pt;
+}
+.cq-print {
+	--cq-ink: #1f2933;
+	--cq-muted: #6b7280;
+	--cq-hairline: #e5e7eb;
+	--cq-surface: #f6f8fa;
+	--cq-accent: #0f4c81;
+	color: var(--cq-ink);
+	font-family: "Inter", -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+	font-size: 9pt;
+	line-height: 1.45;
+}
+.cq-print table {
+	width: 100%;
+	border-collapse: collapse;
+	margin: 0;
+}
+.cq-print td,
+.cq-print th {
+	vertical-align: top;
+	padding: 0;
+}
+.cq-right {
+	text-align: right;
+}
+.cq-strong {
+	font-weight: 600;
+}
+.cq-muted {
+	color: var(--cq-muted);
+}
+.cq-accent {
+	color: var(--cq-accent);
+}
+.cq-label {
+	color: var(--cq-muted);
+	font-size: 7pt;
+	font-weight: 600;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	margin-bottom: 1mm;
+}
+.cq-value {
+	font-weight: 500;
+}
+.cq-address {
+	font-size: 8.5pt;
+}
+.cq-address p {
+	margin: 0;
+}
+.cq-letter-head {
+	margin-bottom: 5mm;
+}
+
+.cq-header td {
+	padding-bottom: 5mm;
+}
+.cq-company-name {
+	font-size: 15pt;
+	font-weight: 700;
+	letter-spacing: -0.01em;
+}
+.cq-title {
+	text-align: right;
+	width: 45%;
+}
+.cq-eyebrow {
+	color: var(--cq-accent);
+	font-size: 8pt;
+	font-weight: 700;
+	letter-spacing: 0.14em;
+	text-transform: uppercase;
+}
+.cq-number {
+	font-size: 16pt;
+	font-weight: 700;
+	letter-spacing: -0.01em;
+}
+.cq-badge {
+	display: inline-block;
+	margin-top: 1mm;
+	vertical-align: middle;
+	padding: 0.4mm 2.2mm;
+	border-radius: 999px;
+	background: var(--cq-surface);
+	border: 1px solid var(--cq-hairline);
+	color: var(--cq-muted);
+	font-size: 7pt;
+	font-weight: 600;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+}
+.cq-badge-danger {
+	color: #b42318;
+	border-color: #fecdca;
+	background: #fef3f2;
+}
+
+.cq-facts {
+	border-top: 2px solid var(--cq-ink);
+	border-bottom: 1px solid var(--cq-hairline);
+}
+.cq-facts td {
+	padding: 2.5mm 3mm 2.5mm 0;
+}
+.cq-facts .cq-value {
+	font-size: 10pt;
+}
+
+.cq-parties td {
+	width: 50%;
+	padding: 4mm 6mm 4mm 0;
+}
+.cq-party-name {
+	font-size: 11pt;
+	font-weight: 600;
+	margin-bottom: 0.5mm;
+}
+.cq-contact {
+	margin-top: 1mm;
+	font-size: 8.5pt;
+}
+
+.cq-section {
+	margin-top: 5mm;
+}
+.cq-section-title {
+	margin: 0 0 1.5mm;
+	font-size: 11pt;
+	font-weight: 700;
+	letter-spacing: -0.005em;
+	color: var(--cq-ink);
+}
+.cq-intro {
+	margin: 0 0 3mm;
+	color: var(--cq-muted);
+	font-size: 8.5pt;
+}
+
+.cq-design {
+	border: 1px solid var(--cq-hairline);
+	border-radius: 2mm;
+	padding: 3.5mm 4mm;
+	margin-bottom: 4mm;
+	break-inside: avoid;
+	page-break-inside: avoid;
+}
+.cq-design-index {
+	width: 8mm;
+}
+.cq-design-index {
+	color: var(--cq-accent);
+	font-size: 12pt;
+	font-weight: 700;
+}
+.cq-design-name {
+	font-size: 11pt;
+	font-weight: 600;
+}
+.cq-drawing {
+	margin-top: 0.5mm;
+}
+.cq-revision {
+	display: inline-block;
+	margin-left: 1.5mm;
+	padding: 0 1.8mm;
+	border-radius: 1mm;
+	background: var(--cq-accent);
+	color: #ffffff;
+	font-size: 8pt;
+	font-weight: 600;
+}
+.cq-design-amount {
+	text-align: right;
+	width: 42mm;
+	white-space: nowrap;
+}
+.cq-amount {
+	font-size: 12pt;
+	font-weight: 700;
+}
+
+.cq-views {
+	margin-top: 3mm !important;
+	table-layout: fixed;
+}
+.cq-view {
+	padding: 0 1.5mm !important;
+}
+.cq-view:first-child {
+	padding-left: 0 !important;
+}
+.cq-view:last-child {
+	padding-right: 0 !important;
+}
+.cq-view-model {
+	width: 40%;
+}
+.cq-frame {
+	height: 58mm;
+	background: #ffffff;
+	border: 1px solid var(--cq-hairline);
+	border-radius: 1.5mm;
+	text-align: center;
+	overflow: hidden;
+}
+.cq-frame img {
+	max-width: 100%;
+	max-height: 100%;
+	height: 100%;
+	object-fit: contain;
+}
+.cq-caption {
+	margin-top: 1mm;
+	color: var(--cq-muted);
+	font-size: 7pt;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+
+.cq-specs {
+	margin-top: 3mm !important;
+	background: var(--cq-surface);
+	border-radius: 1.5mm;
+}
+.cq-specs td {
+	padding: 2mm 3mm !important;
+}
+.cq-description {
+	margin-top: 2mm;
+	font-size: 8.5pt;
+}
+
+.cq-table thead {
+	display: table-header-group;
+}
+.cq-table th {
+	padding: 1.8mm 2mm !important;
+	border-bottom: 1px solid var(--cq-ink);
+	color: var(--cq-muted);
+	font-size: 7pt;
+	font-weight: 600;
+	letter-spacing: 0.06em;
+	text-align: left;
+	text-transform: uppercase;
+}
+.cq-table th.cq-right {
+	text-align: right;
+}
+.cq-table td {
+	padding: 1.4mm 2mm !important;
+	line-height: 1.35;
+	border-bottom: 1px solid var(--cq-hairline);
+}
+.cq-print tr {
+	break-inside: avoid;
+	page-break-inside: avoid;
+}
+.cq-col-index {
+	width: 7mm;
+	color: var(--cq-muted);
+}
+
+.cq-totals {
+	margin-top: 5mm !important;
+}
+.cq-words {
+	padding-right: 8mm !important;
+	font-size: 8.5pt;
+}
+.cq-sums {
+	width: 46%;
+}
+.cq-sums td {
+	padding: 1.2mm 0 !important;
+	border-bottom: 1px solid var(--cq-hairline);
+}
+.cq-sums .cq-grand td {
+	padding-top: 2mm !important;
+	border-bottom: 2px solid var(--cq-ink);
+	color: var(--cq-accent);
+	font-size: 12pt;
+	font-weight: 700;
+}
+
+.cq-tiers table {
+	width: 100%;
+	border-collapse: collapse;
+}
+.cq-tiers th {
+	padding: 1.5mm 2mm;
+	border-bottom: 1px solid var(--cq-ink);
+	color: var(--cq-muted);
+	font-size: 7pt;
+	font-weight: 600;
+	letter-spacing: 0.06em;
+	text-align: left;
+	text-transform: uppercase;
+}
+.cq-tiers th:last-child,
+.cq-tiers td:last-child,
+.cq-tiers th:nth-child(2),
+.cq-tiers td:nth-child(2) {
+	text-align: right;
+}
+.cq-tiers td {
+	padding: 0.7mm 2mm;
+	font-size: 8.5pt;
+	line-height: 1.3;
+	border-bottom: 1px solid var(--cq-hairline);
+	font-variant-numeric: tabular-nums;
+}
+.cq-tiers p {
+	margin: 2mm 0 0;
+	color: var(--cq-muted);
+	font-size: 8pt;
+}
+
+.cq-terms {
+	font-size: 8.5pt;
+}
+
+.cq-sign {
+	margin-top: 7mm !important;
+}
+.cq-sign td {
+	padding-right: 6mm !important;
+	white-space: nowrap;
+}
+.cq-line {
+	display: inline-block;
+	width: 70mm;
+	border-bottom: 1px solid var(--cq-ink);
+}
+.cq-line-short {
+	width: 35mm;
+}
+
+.cq-footer {
+	display: flex;
+	justify-content: space-between;
+	padding-top: 2mm;
+	border-top: 1px solid var(--cq-hairline);
+	color: var(--cq-muted);
+	font-family: "Inter", -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+	font-size: 7.5pt;
+}
+.cq-keep {
+	break-inside: avoid;
+	page-break-inside: avoid;
+}

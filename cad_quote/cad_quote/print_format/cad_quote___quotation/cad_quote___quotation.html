@@ -1,0 +1,272 @@
+{%- set lines = get_cad_quote_lines(doc) -%}
+{%- set designs = lines | selectattr("design") | list -%}
+{%- set others = lines | rejectattr("design") | list -%}
+{%- set has_letter_head = letter_head and not no_letterhead -%}
+{%- set rounded = doc.rounded_total and doc.rounded_total != doc.grand_total -%}
+<style>
+{% include "cad_quote/cad_quote/print_format/cad_quote___quotation/cad_quote___quotation.css" %}
+</style>
+
+{%- macro money(row, fieldname) -%}{{ row.get_formatted(fieldname, doc) }}{%- endmacro -%}
+
+{%- macro status_badge() -%}
+{%- if doc.docstatus == 0 -%}
+<span class="cq-badge">{{ _("Draft") }}</span>
+{%- elif doc.docstatus == 2 -%}
+<span class="cq-badge cq-badge-danger">{{ _("Cancelled") }}</span>
+{%- endif -%}
+{%- endmacro -%}
+
+{%- macro line_table(rows, title) -%}
+<section class="cq-section cq-keep">
+	<h2 class="cq-section-title">{{ title }}</h2>
+	<table class="cq-table">
+		<thead>
+			<tr>
+				<th class="cq-col-index">#</th>
+				<th>{{ _("Item") }}</th>
+				<th class="cq-right">{{ _("Qty") }}</th>
+				<th class="cq-right">{{ _("Rate") }}</th>
+				<th class="cq-right">{{ _("Amount") }}</th>
+			</tr>
+		</thead>
+		<tbody>
+			{%- for line in rows %}
+			<tr>
+				<td class="cq-col-index">{{ line.row.idx }}</td>
+				<td>
+					<div class="cq-strong">{{ line.row.item_name | e }}</div>
+					<div class="cq-muted">{{ line.row.item_code | e }}</div>
+					{%- if line.row.description and line.row.description != line.row.item_name %}
+					<div class="cq-muted cq-description">{{ line.row.description }}</div>
+					{%- endif %}
+				</td>
+				<td class="cq-right">{{ line.row.get_formatted("qty", doc) }} {{ line.row.uom | e }}</td>
+				<td class="cq-right">{{ money(line.row, "rate") }}</td>
+				<td class="cq-right cq-strong">{{ money(line.row, "amount") }}</td>
+			</tr>
+			{%- endfor %}
+		</tbody>
+	</table>
+</section>
+{%- endmacro -%}
+
+<div class="cq-print">
+	{%- if has_letter_head %}
+	<div class="cq-letter-head">{{ letter_head }}</div>
+	{%- endif %}
+
+	{%- if not has_letter_head %}
+	<table class="cq-header">
+		<tr>
+			<td class="cq-company">
+				<div class="cq-company-name">{{ doc.company | e }}</div>
+				{%- if doc.company_address_display %}
+				<div class="cq-muted cq-address">{{ doc.company_address_display }}</div>
+				{%- endif %}
+			</td>
+			<td class="cq-title">
+				<div class="cq-eyebrow">{{ _("Quotation") }}</div>
+				<div class="cq-number">{{ doc.name }}</div>
+				{{ status_badge() }}
+			</td>
+		</tr>
+	</table>
+	{%- endif %}
+
+	<table class="cq-facts">
+		<tr>
+			{%- if has_letter_head %}
+			<td>
+				<div class="cq-label">{{ _("Quotation") }}</div>
+				<div class="cq-value">{{ doc.name }} {{ status_badge() }}</div>
+			</td>
+			{%- endif %}
+			<td>
+				<div class="cq-label">{{ _("Date") }}</div>
+				<div class="cq-value">{{ doc.get_formatted("transaction_date") }}</div>
+			</td>
+			<td>
+				<div class="cq-label">{{ _("Valid till") }}</div>
+				<div class="cq-value">{{ doc.get_formatted("valid_till") if doc.valid_till else "—" }}</div>
+			</td>
+			<td>
+				<div class="cq-label">{{ _("Currency") }}</div>
+				<div class="cq-value">{{ doc.currency }}</div>
+			</td>
+			<td>
+				<div class="cq-label">{{ _("Total") }}</div>
+				<div class="cq-value cq-accent">{{ doc.get_formatted("rounded_total" if rounded else "grand_total") }}</div>
+			</td>
+		</tr>
+	</table>
+
+	<table class="cq-parties">
+		<tr>
+			<td>
+				<div class="cq-label">{{ _("Quotation for") }}</div>
+				<div class="cq-party-name">{{ (doc.customer_name or doc.party_name) | e }}</div>
+				{%- if doc.address_display %}
+				<div class="cq-muted cq-address">{{ doc.address_display }}</div>
+				{%- endif %}
+				{%- if doc.contact_display %}
+				<div class="cq-contact">{{ doc.contact_display | e }}{% if doc.contact_email %} · {{ doc.contact_email | e }}{% endif %}</div>
+				{%- endif %}
+			</td>
+			<td>
+				{%- if doc.shipping_address and doc.shipping_address != doc.address_display %}
+				<div class="cq-label">{{ _("Ship to") }}</div>
+				<div class="cq-muted cq-address">{{ doc.shipping_address }}</div>
+				{%- endif %}
+			</td>
+		</tr>
+	</table>
+
+	{%- if designs %}
+	<section class="cq-section">
+		<h2 class="cq-section-title">{{ _("Designs quoted") }}</h2>
+		<p class="cq-intro">{{ _("Each design below is priced exactly as drawn. Please check the drawing number, revision and views against your drawings before you confirm.") }}</p>
+		{%- for line in designs %}
+		{%- set design = line.design %}
+		<div class="cq-design">
+			<table class="cq-design-head">
+				<tr>
+					<td class="cq-design-index">{{ line.row.idx }}</td>
+					<td>
+						<div class="cq-design-name">{{ line.row.item_name | e }}</div>
+						<div class="cq-drawing">
+							{{ _("Drawing") }} <span class="cq-strong">{{ design.drawing_number | e }}</span>
+							<span class="cq-revision">{{ _("Rev") }} {{ design.revision | e }}</span>
+						</div>
+					</td>
+					<td class="cq-design-amount">
+						<div class="cq-amount">{{ money(line.row, "amount") }}</div>
+						<div class="cq-muted">{{ line.row.get_formatted("qty", doc) }} × {{ money(line.row, "rate") }}</div>
+					</td>
+				</tr>
+			</table>
+			{%- if design.images %}
+			<table class="cq-views">
+				<tr>
+					{%- if design.images.isometric %}
+					<td class="cq-view cq-view-model">
+						<div class="cq-frame"><img src="{{ design.images.isometric }}" alt="{{ _('3D view') }}"></div>
+						<div class="cq-caption">{{ _("3D view (isometric)") }}</div>
+					</td>
+					{%- endif %}
+					{%- if design.images.sheet %}
+					<td class="cq-view cq-view-sheet">
+						<div class="cq-frame"><img src="{{ design.images.sheet }}" alt="{{ _('Drawing sheet 1') }}"></div>
+						<div class="cq-caption">{{ _("Drawing sheet 1") }}</div>
+					</td>
+					{%- endif %}
+				</tr>
+			</table>
+			{%- endif %}
+			<table class="cq-specs">
+				<tr>
+					<td><div class="cq-label">{{ _("Item code") }}</div><div class="cq-value">{{ line.row.item_code | e }}</div></td>
+					<td><div class="cq-label">{{ _("Material") }}</div><div class="cq-value">{{ (design.material or "—") | e }}</div></td>
+					<td><div class="cq-label">{{ _("Thickness") }}</div><div class="cq-value">{{ design.thickness or "—" }}</div></td>
+					<td><div class="cq-label">{{ _("Quantity") }}</div><div class="cq-value">{{ line.row.get_formatted("qty", doc) }} {{ line.row.uom | e }}</div></td>
+					<td class="cq-right"><div class="cq-label">{{ _("Unit rate") }}</div><div class="cq-value">{{ money(line.row, "rate") }}</div></td>
+				</tr>
+			</table>
+			{%- if line.row.description and line.row.description != line.row.item_name %}
+			<div class="cq-muted cq-description">{{ line.row.description }}</div>
+			{%- endif %}
+		</div>
+		{%- endfor %}
+	</section>
+	{%- endif %}
+
+	{%- if others %}
+	{{ line_table(others, _("Other items") if designs else _("Items")) }}
+	{%- endif %}
+
+	<table class="cq-totals cq-keep">
+		<tr>
+			<td class="cq-words">
+				{%- if doc.in_words %}
+				<div class="cq-label">{{ _("Amount in words") }}</div>
+				<div>{{ doc.in_words | e }}</div>
+				{%- endif %}
+			</td>
+			<td class="cq-sums">
+				<table>
+					<tr><td>{{ _("Net total") }}</td><td class="cq-right">{{ doc.get_formatted("net_total") }}</td></tr>
+					{%- if doc.discount_amount %}
+					<tr><td>{{ _("Discount") }}</td><td class="cq-right">− {{ doc.get_formatted("discount_amount") }}</td></tr>
+					{%- endif %}
+					{%- for tax in doc.taxes if tax.tax_amount %}
+					<tr><td>{{ tax.description | e }}</td><td class="cq-right">{{ tax.get_formatted("tax_amount", doc) }}</td></tr>
+					{%- endfor %}
+					<tr class="{{ '' if rounded else 'cq-grand' }}"><td>{{ _("Grand total") }}</td><td class="cq-right">{{ doc.get_formatted("grand_total") }}</td></tr>
+					{%- if rounded %}
+					<tr><td>{{ _("Rounding adjustment") }}</td><td class="cq-right">{{ doc.get_formatted("rounding_adjustment") }}</td></tr>
+					<tr class="cq-grand"><td>{{ _("Rounded total") }}</td><td class="cq-right">{{ doc.get_formatted("rounded_total") }}</td></tr>
+					{%- endif %}
+				</table>
+			</td>
+		</tr>
+	</table>
+
+	{%- if doc.cq_tier_table %}
+	<section class="cq-section cq-keep">
+		<h2 class="cq-section-title">{{ _("Quantity breaks") }}</h2>
+		<div class="cq-tiers">{{ doc.cq_tier_table }}</div>
+	</section>
+	{%- endif %}
+
+	{%- if doc.terms %}
+	<section class="cq-section">
+		<h2 class="cq-section-title">{{ _("Terms and conditions") }}</h2>
+		<div class="cq-terms">{{ doc.terms }}</div>
+	</section>
+	{%- endif %}
+
+	{%- if designs %}
+	<section class="cq-section cq-keep cq-confirm">
+		<h2 class="cq-section-title">{{ _("Drawing revision confirmation") }}</h2>
+		<p class="cq-intro">{{ _("This quotation is valid only for the drawings and revisions listed here. A new revision needs a new quotation.") }}</p>
+		<table class="cq-table">
+			<thead>
+				<tr>
+					<th class="cq-col-index">#</th>
+					<th>{{ _("Drawing number") }}</th>
+					<th>{{ _("Revision") }}</th>
+					<th>{{ _("Description") }}</th>
+					<th class="cq-right">{{ _("Qty") }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				{%- for line in designs %}
+				<tr>
+					<td class="cq-col-index">{{ line.row.idx }}</td>
+					<td class="cq-strong">{{ line.design.drawing_number | e }}</td>
+					<td>{{ line.design.revision | e }}</td>
+					<td>{{ line.row.item_name | e }}</td>
+					<td class="cq-right">{{ line.row.get_formatted("qty", doc) }}</td>
+				</tr>
+				{%- endfor %}
+			</tbody>
+		</table>
+		<table class="cq-sign">
+			<tr>
+				<td>{{ _("Confirmed by customer") }}: <span class="cq-line"></span></td>
+				<td>{{ _("Date") }}: <span class="cq-line cq-line-short"></span></td>
+			</tr>
+		</table>
+	</section>
+	{%- endif %}
+</div>
+
+<div id="footer-html" class="visible-pdf">
+	{%- if not no_letterhead and footer %}
+	<div class="letter-head-footer">{{ footer }}</div>
+	{%- endif %}
+	<div class="cq-footer">
+		<span>{{ doc.company | e }} · {{ doc.name }}</span>
+		<span class="cq-page">{{ _("Page {0} of {1}").format('<span class="page"></span>', '<span class="topage"></span>') }}</span>
+	</div>
+</div>
