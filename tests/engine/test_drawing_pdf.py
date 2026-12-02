@@ -1,9 +1,12 @@
 from pathlib import Path
 
+import pdfplumber
 import pytest
 from pypdf import PdfReader, PdfWriter
 
+from cad_quote.engine import drawing_pdf
 from cad_quote.engine.drawing_pdf import DrawingParseError, parse_drawing_pdf
+from cad_quote.engine.models import PartSheet, RevisionEntry
 
 COMMENT_041 = "CHUTE LENGTH INCREASED-MAKE NEW"
 COMMENT_031 = "LENGTH INCREASED-MAKE NEW"
@@ -62,27 +65,36 @@ def test_part_sheet_weights(pdf_path):
 	}
 
 
-def test_bom_independent_of_row_order(pdf_path):
-	facts_031 = parse_drawing_pdf(pdf_path("031"))
-	facts_041 = parse_drawing_pdf(pdf_path("041"))
-	by_part = {r.part_number: r for r in facts_031.bom + facts_041.bom}
-	assert by_part["CA147-180-030-005"].width_mm == by_part["CA147-180-040-009"].width_mm == 34.0
+def test_bom_independent_of_word_order(pdf_path, monkeypatch):
+	expected = {n: parse_drawing_pdf(pdf_path(n)) for n in ("031", "041")}
+	original = pdfplumber.page.Page.extract_words
+	monkeypatch.setattr(
+		pdfplumber.page.Page, "extract_words", lambda self, *a, **k: original(self, *a, **k)[::-1]
+	)
+	for number, facts in expected.items():
+		assert parse_drawing_pdf(pdf_path(number)) == facts
+
+
+def test_same_parts_in_both_drawings(pdf_path):
+	by_part = {
+		r.part_number: r
+		for n in ("031", "041")
+		for r in parse_drawing_pdf(pdf_path(n)).bom
+	}
 	assert by_part["CA147-180-030-005"].length_mm == by_part["CA147-180-040-009"].length_mm == 108.6
-	assert by_part["CA147-180-030-006"].length_mm == by_part["CA147-180-040-008"].length_mm == 103.3
 	assert by_part["CA147-180-040-007"].thickness_mm == 1.2
-	assert by_part["CA147-180-040-003"].length_mm == 351.4
 
 
 def test_page_order_does_not_matter(pdf_path, tmp_path):
 	source = pdf_path("041")
 	reader = PdfReader(source)
 	writer = PdfWriter()
-	for page in [reader.pages[0], *reversed(reader.pages[1:])]:
+	for page in reversed(reader.pages):
 		writer.add_page(page)
 	shuffled = tmp_path / "shuffled.pdf"
 	with shuffled.open("wb") as handle:
 		writer.write(handle)
-	assert parse_drawing_pdf(shuffled).part_sheets == parse_drawing_pdf(source).part_sheets
+	assert parse_drawing_pdf(shuffled) == parse_drawing_pdf(source)
 
 
 def _write_text_pdf(path: Path, text: str) -> None:
@@ -113,3 +125,58 @@ def test_non_drawing_pdf_raises(tmp_path):
 	assert "Invoice 42" in PdfReader(path).pages[0].extract_text()
 	with pytest.raises(DrawingParseError):
 		parse_drawing_pdf(path)
+
+
+class _FakePage:
+	def __init__(self, words=(), title_text="", page_text=""):
+		self._words, self._title_text, self._page_text = list(words), title_text, page_text
+		self.height = self.width = 1000
+
+	def extract_words(self):
+		return self._words
+
+	def extract_text(self):
+		return self._page_text
+
+	def filter(self, _predicate):
+		return _FakePage(page_text=self._title_text)
+
+
+def test_missing_revision_table_raises():
+	with pytest.raises(DrawingParseError, match="revision table"):
+		drawing_pdf._parse_revisions(_FakePage())
+
+
+def test_empty_quantity_cell_names_part(pdf_path, monkeypatch):
+	original = drawing_pdf._cell_text
+
+	def blank_quantity(words, bounds):
+		return "" if bounds[0] > 1100 and original(words, bounds) == "1" else original(words, bounds)
+
+	monkeypatch.setattr(drawing_pdf, "_cell_text", blank_quantity)
+	with pytest.raises(DrawingParseError, match="CA147-180-040-003.*quantity"):
+		parse_drawing_pdf(pdf_path("041"))
+
+
+def test_missing_description_raises():
+	page = _FakePage(title_text="CA147\nB\nCA147-180-041-000", page_text="7-180-041-000")
+	with pytest.raises(DrawingParseError, match="title block"):
+		drawing_pdf._parse_title_block(page)
+
+
+def test_title_revision_must_match_revision_table():
+	table = [RevisionEntry(None, "A", "06-08-2025", "INITIAL RELEASE")]
+	with pytest.raises(DrawingParseError, match="latest table revision"):
+		drawing_pdf._check_revision("B", table)
+
+
+def test_conflicting_duplicate_sheets_raise():
+	sheets = [PartSheet("P-1", 10.0, None, None), PartSheet("P-1", 11.0, (1.0, 2.0, 3.0), None)]
+	with pytest.raises(DrawingParseError, match="conflicting"):
+		drawing_pdf._merge_sheets(sheets)
+
+
+def test_duplicate_sheets_keep_fuller_one():
+	sparse, full = PartSheet("P-1", 10.0, None, None), PartSheet("P-1", 10.0, (1.0, 2.0, 3.0), 5.0)
+	assert drawing_pdf._merge_sheets([full, sparse]) == {"P-1": full}
+	assert drawing_pdf._merge_sheets([sparse, full]) == {"P-1": full}

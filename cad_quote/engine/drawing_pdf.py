@@ -30,18 +30,42 @@ def parse_drawing_pdf(path: Path) -> DrawingFacts:
 		if assembly is None:
 			raise DrawingParseError(f"{path}: no BOM table found")
 		bom = _parse_bom(assembly)
-		number, revision, description = _parse_title_block(assembly, bom)
+		number, revision, description = _parse_title_block(assembly)
+		revisions = _parse_revisions(assembly)
+		_check_revision(revision, revisions)
 		known = {row.part_number for row in bom}
-		sheets = (_parse_part_sheet(page, known) for page in pdf.pages if page is not assembly)
+		sheets = [_parse_part_sheet(page, known) for page in pdf.pages if page is not assembly]
 		return DrawingFacts(
 			drawing_number=number,
 			revision=revision,
 			description=description,
 			assembly_weight_g=_first_float(WEIGHT, assembly.extract_text()),
 			bom=bom,
-			revisions=_parse_revisions(assembly),
-			part_sheets={sheet.part_number: sheet for sheet in sheets if sheet},
+			revisions=revisions,
+			part_sheets=_merge_sheets([sheet for sheet in sheets if sheet]),
 		)
+
+
+def _check_revision(revision: str, revisions: list[RevisionEntry]) -> None:
+	latest = max(entry.revision for entry in revisions)
+	if revision != latest:
+		raise DrawingParseError(f"title block revision {revision} != latest table revision {latest}")
+
+
+def _merge_sheets(sheets: list[PartSheet]) -> dict[str, PartSheet]:
+	"""Index sheets by part; a duplicate keeps the fuller one unless weights conflict."""
+	merged: dict[str, PartSheet] = {}
+	for sheet in sheets:
+		previous = merged.get(sheet.part_number)
+		if previous and previous.net_weight_g != sheet.net_weight_g:
+			raise DrawingParseError(f"{sheet.part_number}: conflicting part sheet weights")
+		if previous is None or _filled(sheet) > _filled(previous):
+			merged[sheet.part_number] = sheet
+	return merged
+
+
+def _filled(sheet: PartSheet) -> int:
+	return sum(value is not None for value in (sheet.finished_size, sheet.surface_area_mm2))
 
 
 def _first_float(pattern: re.Pattern, text: str) -> float | None:
@@ -93,13 +117,19 @@ def _parse_bom(page) -> list[BomRow]:
 		nearest = min(anchors, key=lambda a: abs(a["top"] - word["top"]), default=None)
 		if nearest and abs(nearest["top"] - word["top"]) <= ROW_REACH:
 			rows[id(nearest)].append(word)
-	return [_build_row(a, rows[id(a)], header) for a in sorted(anchors, key=lambda a: a["top"])]
+	bom = [_build_row(a, rows[id(a)], header) for a in sorted(anchors, key=lambda a: a["top"])]
+	if not bom:
+		raise DrawingParseError("BOM table has no part rows")
+	return bom
 
 
 def _build_row(anchor: dict, words: list[dict], header: dict) -> BomRow:
 	line = [w for w in words if abs(w["top"] - anchor["top"]) < HEADER_TOLERANCE]
-	item = next(w for w in line if w["x1"] < anchor["x0"])
-	revision = min((w for w in line if w["x0"] > anchor["x1"]), key=lambda w: w["x0"])
+	items = [w for w in line if w["x1"] < anchor["x0"] and w["text"].isdigit()]
+	revisions = [w for w in line if w["x0"] > anchor["x1"]]
+	if not items or not revisions:
+		raise DrawingParseError(f"{anchor['text']}: item number or revision missing")
+	item, revision = items[-1], min(revisions, key=lambda w: w["x0"])
 	supply_bounds = _column(header, "stdormnf")
 	description_words = [
 		w for w in words
@@ -120,42 +150,56 @@ def _build_row(anchor: dict, words: list[dict], header: dict) -> BomRow:
 		thickness_mm=size[0],
 		width_mm=size[1],
 		length_mm=size[2],
-		quantity=int(float(_cell_text(words, _column(header, "qty.")))),
+		quantity=_parse_quantity(anchor["text"], _cell_text(words, _column(header, "qty."))),
 	)
 
 
-def _parse_title_block(page, bom: list[BomRow]) -> tuple[str, str, str]:
+def _parse_quantity(part_number: str, text: str) -> int:
+	if not re.fullmatch(r"\d+(?:\.0+)?", text):
+		raise DrawingParseError(f"{part_number}: unreadable quantity {text!r}")
+	return int(float(text))
+
+
+def _parse_title_block(page) -> tuple[str, str, str]:
 	"""Read drawing number, revision and description from the large-font title block."""
 	block = page.filter(
 		lambda o: o["object_type"] != "char"
 		or (o["size"] >= TITLE_BLOCK_MIN_FONT and o["top"] > page.height * 0.8 and o["x0"] > page.width * 0.7)
 	)
-	lines = [line.strip() for line in (block.extract_text() or "").splitlines()]
-	number = next((l for l in lines if re.fullmatch(r"[A-Z]+\d+(?:-\d{3}){3}", l) and l != bom[0].part_number), None)
-	revision = next((l for l in lines if re.fullmatch(r"[A-Z]", l)), None)
-	description = next((l for l in lines if l and l not in (number, revision) and not re.fullmatch(r"[A-Z]+\d+", l)), "")
-	if number is None or revision is None:
-		raise DrawingParseError("title block: drawing number or revision not found")
-	return number, revision, description
+	lines = [line.strip() for line in (block.extract_text() or "").splitlines() if line.strip()]
+	numbers = [l for l in lines if re.fullmatch(r"[A-Z]+\d+(?:-\d{3}){3}", l)]
+	revisions = [l for l in lines if re.fullmatch(r"[A-Z]", l)]
+	descriptions = [l for l in lines if l not in numbers + revisions and not re.fullmatch(r"[A-Z]+\d+", l)]
+	if len(numbers) != 1 or len(revisions) != 1 or not descriptions:
+		raise DrawingParseError(f"title block unreadable: {lines}")
+	suffix = re.search(r"(?<![\w-])\d-\d{3}-\d{3}-\d{3}\b", page.extract_text() or "")
+	if suffix is None or not numbers[0].endswith(suffix.group()[1:]):
+		raise DrawingParseError(f"title block drawing number {numbers[0]} not confirmed by page text")
+	return numbers[0], revisions[0], " ".join(descriptions)
 
 
 def _parse_revisions(page) -> list[RevisionEntry]:
 	words = page.extract_words()
 	labels = {w["text"]: w for w in words if w["text"] in ("DCR", "DATE", "REV.", "DRAWNBY")}
 	if not {"DCR", "DATE", "REV.", "DRAWNBY"} <= labels.keys():
-		return []
+		raise DrawingParseError("revision table header not found")
 	dates = [
 		w for w in words
 		if DATE.match(w["text"]) and w["top"] < labels["DCR"]["top"]
 		and abs(w["x0"] - labels["DATE"]["x0"]) < 20
 	]
 	table = [w for w in words if w["top"] < labels["DCR"]["top"]]
+	if not dates:
+		raise DrawingParseError("revision table has no rows")
 	return [_build_revision(date, table, labels) for date in sorted(dates, key=lambda w: w["top"], reverse=True)]
 
 
 def _build_revision(date: dict, table: list[dict], labels: dict) -> RevisionEntry:
 	line = [w for w in table if abs(w["top"] - date["top"]) < HEADER_TOLERANCE]
-	letter = next(w for w in line if abs(w["x0"] - labels["REV."]["x0"]) < 20 and len(w["text"]) == 1)
+	letters = [w for w in line if abs(w["x0"] - labels["REV."]["x0"]) < 20 and len(w["text"]) == 1]
+	if not letters:
+		raise DrawingParseError(f"revision row dated {date['text']}: revision letter missing")
+	letter = letters[0]
 	dcr = [w["text"] for w in line if w["x1"] < letter["x0"]]
 	comment_words = [
 		w for w in table
