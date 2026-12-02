@@ -65,6 +65,7 @@ A few cases behave differently:
 
 - **Error flags** block pricing and quoting. Fix the files and Generate again; Reprice cannot clear error flags.
 - **A stuck request.** A request left in Queued or Processing for 15 minutes shows **Generate Again**.
+- **Printing.** The Quantity Breaks table prints with the Standard print format. ERPNext's fixed formats such as Quotation Classic do not show custom fields, so pick Standard (or add the field to your own format). Review flags and the request link never print.
 - **Overrides from an earlier revision.** These are not applied to a new revision of the part; the request raises `OVERRIDE_REVISION_CHANGED` instead. Remove them with **Actions → Clear Old Override**.
 
 ### Review flags

@@ -34,6 +34,13 @@ class TestCustomFields(IntegrationTestCase):
 		self.assertEqual((field.fieldtype, field.options), ("Link", "CAD Quote Request"))
 		self.assertTrue(field.read_only)
 
+	def test_review_fields_stay_off_the_customer_print(self):
+		meta = frappe.get_meta("Quotation Item")
+		for fieldname in ("cq_review_flags", "cq_request"):
+			with self.subTest(fieldname=fieldname):
+				self.assertTrue(meta.get_field(fieldname).print_hide)
+		self.assertFalse(frappe.get_meta("Quotation").get_field("cq_tier_table").print_hide)
+
 	def test_creating_twice_changes_nothing(self):
 		custom_fields.create_cad_quote_custom_fields()
 		before = self.get_cad_quote_custom_fields()

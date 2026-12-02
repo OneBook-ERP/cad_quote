@@ -28,7 +28,7 @@ class TestRequestFiles(RequestTestCase):
 		request = self.make_request([])
 		for name in REJECTION_CHUTE:
 			self.attach(request, name, get_other_content(name), add_row=False)
-			renamed = self.attach(request, name, (FIXTURES / name).read_bytes())
+			renamed = self.attach(request, name, get_unique_content(name))
 			self.assertTrue(
 				Path(renamed.file_name).stem.endswith(renamed.content_hash[-6:]), renamed.file_name
 			)
@@ -170,5 +170,15 @@ class TestRequestOverrides(RequestTestCase):
 def get_other_content(file_name: str) -> bytes:
 	"""Different bytes of the same kind, so the upload takes the name first; Frappe checks PDFs."""
 	if file_name.endswith(".PDF"):
-		return (FIXTURES / "CA147-180-041-000B.PDF").read_bytes()
+		return get_unique_content("CA147-180-041-000B.PDF")
 	return os.urandom(2048)
+
+
+def get_unique_content(file_name: str) -> bytes:
+	"""A fixture with a unique comment, so Frappe cannot reuse a site File of the same content."""
+	content = (FIXTURES / file_name).read_bytes()
+	comment = frappe.generate_hash(length=12).encode()
+	if file_name.endswith(".PDF"):
+		return content + b"%" + comment + b"\r\n"
+	first_line, rest = content.split(b"\n", 1)
+	return first_line + b"\n/* " + comment + b" */\n" + rest

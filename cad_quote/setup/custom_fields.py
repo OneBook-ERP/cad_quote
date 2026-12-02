@@ -76,6 +76,7 @@ CUSTOM_FIELDS = {
 			"label": "CAD Review Flags",
 			"insert_after": "description",
 			"read_only": 1,
+			"print_hide": 1,
 		},
 		{
 			"fieldname": "cq_request",
@@ -84,6 +85,7 @@ CUSTOM_FIELDS = {
 			"options": "CAD Quote Request",
 			"insert_after": "cq_review_flags",
 			"read_only": 1,
+			"print_hide": 1,
 			"search_index": 1,
 		},
 	],
