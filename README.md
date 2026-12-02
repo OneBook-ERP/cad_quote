@@ -126,6 +126,7 @@ Builder flags are dropped on each Reprice and raised again by the next Create Qu
 - `cad_quote/builders/` holds the Item, BOM and Quotation builders:
   - `build.py`, `items.py`, `boms.py`: Items and BOMs.
   - `quotation.py`, `drafts.py`: the draft Quotation.
+  - `taxes.py`: tax template choice (fixed template or in-state/out-of-state by address state).
   - `revisions.py`: previous-revision lookup.
   - `rendering.py`: the tier table in `Quotation.cq_tier_table`.
 - `cad_quote/setup/` holds the custom fields (`custom_fields.py`) and seed data (`seed.py`). `CAD Quote Settings` is the rate card.
@@ -133,18 +134,23 @@ Builder flags are dropped on each Reprice and raised again by the next Create Qu
 
 ### Tests
 
+Frappe integration tests commit records into the site they run on. Run them only on a development or throwaway site, never on a production site. Create one with `pilot -b <bench> new-site <dev-site>` and `pilot -b <bench> install-app <dev-site> cad_quote`.
+
 ```bash
 cd apps/cad_quote && ../../env/bin/python -m pytest tests/engine -q
-CI=1 pilot -b <bench> frappe --site <site> run-tests --app cad_quote
+CI=1 pilot -b <bench> frappe --site <dev-site> run-tests --app cad_quote
 cd apps/cad_quote && ../../env/bin/ruff check .
 ```
 
+The engine tests need no site.
+
 Test hygiene rules:
 
-- Every test module in a DocType folder sets `IGNORE_TEST_RECORD_DEPENDENCIES = ERPNEXT_LINK_DEPENDENCIES` (see `cad_quote/tests/base.py`). Without it, ERPNext commits `_Test` companies, fiscal years and precision settings into the site.
+- Every test module in a DocType folder sets `IGNORE_TEST_RECORD_DEPENDENCIES = ERPNEXT_LINK_DEPENDENCIES` (`cad_quote/tests/base.py`). Without it, ERPNext commits `_Test` companies, fiscal years and precision settings into the site.
 - Tests create only `CQ-TEST`/`CQTEST` records and delete them, including files on disk.
-- Tests never save System Settings, Stock Settings, Fiscal Years or the real CAD Quote Settings. They patch these instead.
-- After a run, the site keeps its Fiscal Year and Company counts and its precision settings.
+- Tests never save System Settings, Stock Settings, Fiscal Years or the real CAD Quote Settings; they patch them instead.
+- Tests that depend on site data, such as the company address, patch the lookup so they do not change with the site.
+- The fingerprint test checks that the dev site keeps its Fiscal Year and Company counts and precision settings after a run. That protects the dev site, but it does not make a production site safe to test on.
 
 ### License
 

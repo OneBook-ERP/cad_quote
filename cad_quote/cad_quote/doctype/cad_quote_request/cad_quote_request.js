@@ -19,6 +19,10 @@ frappe.ui.form.on("CAD Quote Request", {
 		show_summary(frm);
 		add_buttons(frm);
 	},
+
+	on_hide(frm) {
+		frappe.realtime.off(UPDATE_EVENT, frm.cad_quote_update_handler);
+	},
 });
 
 function format_severity(value) {
@@ -49,6 +53,10 @@ function listen_for_updates(frm) {
 
 function show_headlines(frm) {
 	const escape = frappe.utils.escape_html;
+	if (has_unreadable_data(frm)) {
+		const message = __("Stored data could not be read — Generate again");
+		frm.dashboard.set_headline_alert(escape(message), "red");
+	}
 	if (frm.doc.status === "Failed" && frm.doc.error) {
 		const message = `<b>${escape(__("Failed"))}:</b> ${escape(frm.doc.error)}`;
 		frm.dashboard.set_headline_alert(message, "red");
@@ -70,16 +78,16 @@ function show_summary(frm) {
 	if (!assemblies.length) {
 		return;
 	}
-	const quantities = get_quantities(assemblies);
+	const quantities = get_quantities(frm);
 	const header = [__("Assembly"), __("Weld used (mm)"), __("Weld source")]
-		.concat(quantities.map((quantity) => __("Qty {0}", [quantity])))
+		.concat(quantities.map((quantity, index) => get_quantity_label(quantity, index)))
 		.map((label) => `<th>${frappe.utils.escape_html(label)}</th>`)
 		.join("");
 	const rows = assemblies.map((row) => get_summary_row(row, quantities)).join("");
 	const html = `<table class="table table-bordered table-sm">
 		<thead><tr>${header}</tr></thead><tbody>${rows}</tbody></table>
 		<p class="text-muted small">${frappe.utils.escape_html(
-			__("Quoted unit price per quantity break; the first quantity goes on the Quotation.")
+			__("Quoted unit price per quantity break; the quoted column goes on the Quotation.")
 		)}</p>`;
 	frm.dashboard.add_section(html, __("Quantity Breaks"));
 	frm.dashboard.show();
@@ -87,7 +95,7 @@ function show_summary(frm) {
 
 function get_summary_row(row, quantities) {
 	const escape = frappe.utils.escape_html;
-	const tiers = parse_json(row.tier_prices);
+	const tiers = parse_json(row.tier_prices) || {};
 	const prices = quantities.map((quantity) => {
 		const price = tiers[quantity] && tiers[quantity].quoted_unit_price;
 		return `<td class="text-right">${price == null ? "–" : format_currency(price)}</td>`;
@@ -106,16 +114,30 @@ function get_weld_source(row) {
 	return __("Estimate");
 }
 
-function get_quantities(assemblies) {
-	const quantities = new Set();
-	assemblies.forEach((row) =>
-		Object.keys(parse_json(row.tier_prices)).forEach((key) => quantities.add(key))
-	);
-	return [...quantities].sort((first, second) => Number(first) - Number(second));
+function get_quantities(frm) {
+	const quantities = (frm.doc.quantities || "")
+		.split(",")
+		.map((text) => text.trim())
+		.filter(Boolean)
+		.map((text) => String(Number(text)));
+	return [...new Set(quantities)];
+}
+
+function get_quantity_label(quantity, index) {
+	return index === 0 ? __("Qty {0} (quoted)", [quantity]) : __("Qty {0}", [quantity]);
 }
 
 function parse_json(text) {
-	return text ? JSON.parse(text) : {};
+	try {
+		return text ? JSON.parse(text) : {};
+	} catch {
+		return null;
+	}
+}
+
+function has_unreadable_data(frm) {
+	const texts = (frm.doc.assemblies || []).map((row) => row.tier_prices);
+	return texts.concat([frm.doc.overrides]).some((text) => parse_json(text) === null);
 }
 
 function add_buttons(frm) {
@@ -124,9 +146,9 @@ function add_buttons(frm) {
 	if (can_generate(frm)) {
 		add_button(frm, get_generate_label(frm), () => confirm_generate(frm), status === "Draft");
 	}
-	if (["Ready for Review", "Failed"].includes(status) && has_parts) {
+	if (["Ready for Review", "Failed"].includes(status) && has_parts && !has_error_flags(frm)) {
 		const button = add_button(frm, __("Reprice"), () => call_request_method(frm, "reprice"));
-		button.attr(
+		button?.attr(
 			"title",
 			__("Prices again with the current CAD Quote Settings; files are not re-read")
 		);
@@ -217,12 +239,12 @@ function get_stale_override_parts(frm) {
 	const flagged = (frm.doc.review_flags || [])
 		.filter((row) => row.code === "OVERRIDE_REVISION_CHANGED" && row.part_number)
 		.map((row) => row.part_number);
-	const recorded = parse_json(frm.doc.overrides).parts || {};
+	const recorded = (parse_json(frm.doc.overrides) || {}).parts || {};
 	return [...new Set(flagged)].filter((part_number) => recorded[part_number]);
 }
 
 function prompt_clear_override(frm) {
-	const recorded = parse_json(frm.doc.overrides).parts || {};
+	const recorded = (parse_json(frm.doc.overrides) || {}).parts || {};
 	const field = {
 		fieldname: "part_number",
 		fieldtype: "Select",
@@ -255,7 +277,7 @@ async function call_request_method(frm, method, args = {}) {
 	try {
 		const response = await frm.call({ method, doc: frm.doc, args, freeze: true });
 		return response.message;
-	} catch (error) {
+	} catch {
 		// Frappe's request handler has already shown the server message.
 		return null;
 	} finally {

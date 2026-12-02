@@ -46,8 +46,8 @@ class TestQuotationTaxes(QuotationTestCase):
 		quotation, _ = self.quote(self.run_test_request())
 		self.assertEqual(quotation.taxes_and_charges, OUT_STATE)
 
-	def test_site_without_company_address_is_undetermined(self):
-		"""Mirrors farazon.localhost today: the Company has no address."""
+	def test_company_without_address_is_undetermined(self):
+		self.patch_company_address(None)
 		self.make_customer_address("Tamil Nadu")
 		quotation, request = self.quote(self.run_test_request())
 		self.assertFalse(quotation.taxes)
@@ -120,8 +120,30 @@ class TestQuotationTaxes(QuotationTestCase):
 	def company(self) -> str:
 		return erpnext.get_default_company()
 
+	def test_company_address_lookup_reads_own_enabled_addresses(self):
+		address = frappe._dict(name=COMPANY_ADDRESS, state="Tamil Nadu")
+		with (
+			patch.object(taxes, "get_address_fields", return_value=["name", "state"]),
+			patch.object(frappe, "get_all", return_value=[address]) as get_all,
+		):
+			self.assertEqual(taxes.get_company_address(self.company), address)
+		filters = get_all.call_args.kwargs["filters"]
+		self.assertIn(["Dynamic Link", "link_doctype", "=", "Company"], filters)
+		self.assertIn(["Dynamic Link", "link_name", "=", self.company], filters)
+		self.assertIn(["is_your_company_address", "=", 1], filters)
+		self.assertIn(["disabled", "=", 0], filters)
+		with (
+			patch.object(taxes, "get_address_fields", return_value=["name", "state"]),
+			patch.object(frappe, "get_all", return_value=[]),
+		):
+			self.assertIsNone(taxes.get_company_address(self.company))
+
 	def patch_company_state(self, state: str, gst_state: str | None = None):
-		address = frappe._dict(name=COMPANY_ADDRESS, state=state, gst_state=gst_state or state)
+		self.patch_company_address(
+			frappe._dict(name=COMPANY_ADDRESS, state=state, gst_state=gst_state or state)
+		)
+
+	def patch_company_address(self, address):
 		patcher = patch.object(taxes, "get_company_address", return_value=address)
 		patcher.start()
 		self.addCleanup(patcher.stop)
