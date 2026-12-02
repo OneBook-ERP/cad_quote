@@ -9,6 +9,7 @@ from frappe.model.document import Document
 from frappe.utils import get_datetime, now_datetime
 from frappe.utils.background_jobs import is_job_enqueued
 
+from cad_quote.builders.quotation import create_quotation
 from cad_quote.cad_quote.doctype.cad_quote_settings.cad_quote_settings import (
 	get_default_quantities,
 	get_rate_card,
@@ -127,6 +128,11 @@ class CADQuoteRequest(Document):
 		self.set_effective_values()
 		self.set_result(get_rate_card(), raise_price_errors=True)
 		self.save()
+
+	@frappe.whitelist(methods=["POST"])
+	def create_quotation(self) -> str:
+		"""Build Items and BOMs and create or refresh the draft Quotation; returns its name."""
+		return create_quotation(self)
 
 	def rebuild(self, analyses: dict[str, AssemblyAnalysis]):
 		"""Replace assemblies, parts and flags with fresh analysis rows and re-apply recorded overrides."""

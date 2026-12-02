@@ -5,7 +5,7 @@ import frappe
 
 from cad_quote.builders.build import build_items_and_boms
 from cad_quote.engine.models import RateCard
-from cad_quote.tests.request_case import RequestTestCase
+from cad_quote.tests.request_case import CA147_FILES, RequestTestCase
 
 BUILD = "cad_quote.builders.build"
 HSN_CODE = "73269099"
@@ -40,9 +40,9 @@ class ItemBomTestCase(RequestTestCase):
 			patcher.start()
 			self.addCleanup(patcher.stop)
 
-	def run_test_request(self):
+	def run_test_request(self, file_names=CA147_FILES):
 		"""A priced CA147 request with part and drawing numbers prefixed by CQTEST-."""
-		request = self.run_ca147()
+		request = self.run_ca147(file_names)
 		self.assertEqual(request.status, "Ready for Review", request.error)
 		for row in request.parts:
 			values = {"part_number": prefixed(row.part_number), "assembly": prefixed(row.assembly)}

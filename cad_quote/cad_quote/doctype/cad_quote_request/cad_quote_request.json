@@ -7,6 +7,7 @@
  "field_order": [
   "customer",
   "opportunity",
+  "quotation",
   "quantities",
   "status_column",
   "status",
@@ -40,6 +41,14 @@
    "fieldtype": "Link",
    "label": "Opportunity",
    "options": "Opportunity"
+  },
+  {
+   "fieldname": "quotation",
+   "fieldtype": "Link",
+   "label": "Quotation",
+   "no_copy": 1,
+   "options": "Quotation",
+   "read_only": 1
   },
   {
    "description": "Comma-separated quantity breaks; defaults from CAD Quote Settings",
@@ -157,7 +166,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-02 21:00:00.000000",
+ "modified": "2026-12-02 23:00:00.000000",
  "modified_by": "Administrator",
  "module": "CAD Quote",
  "name": "CAD Quote Request",
