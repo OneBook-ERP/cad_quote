@@ -38,15 +38,18 @@ def parse_quantities(text: str | None) -> list[int]:
 	"""Parse "1,5,10" into distinct positive integers in input order; raise ValueError on anything else."""
 	parts = [part.strip() for part in (text or "").split(",")]
 	if not all(part.isascii() and part.isdigit() and int(part) > 0 for part in parts):
-		raise ValueError(
-			f"Default quantities must be positive whole numbers separated by commas, got {text!r}"
-		)
+		raise ValueError(f"Quantities must be positive whole numbers separated by commas, got {text!r}")
 	quantities = [int(part) for part in parts]
 	if len(set(quantities)) != len(quantities):
-		raise ValueError(f"Default quantities must not repeat, got {text!r}")
+		raise ValueError(f"Quantities must not repeat, got {text!r}")
 	return quantities
 
 
 def get_default_quantities() -> list[int]:
 	"""Quantity breaks from the saved CAD Quote Settings."""
 	return frappe.get_single("CAD Quote Settings").get_default_quantities()
+
+
+def get_rate_card() -> RateCard:
+	"""Engine rate card from the saved CAD Quote Settings."""
+	return frappe.get_single("CAD Quote Settings").as_rate_card()

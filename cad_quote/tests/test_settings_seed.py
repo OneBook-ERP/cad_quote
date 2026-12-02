@@ -25,6 +25,11 @@ class TestCustomFields(IntegrationTestCase):
 		self.assertEqual(field.fieldtype, "Small Text")
 		self.assertTrue(field.read_only)
 
+	def test_quotation_item_cq_request_field_exists(self):
+		field = frappe.get_meta("Quotation Item").get_field("cq_request")
+		self.assertEqual((field.fieldtype, field.options), ("Link", "CAD Quote Request"))
+		self.assertTrue(field.read_only)
+
 	def test_creating_twice_changes_nothing(self):
 		custom_fields.create_cad_quote_custom_fields()
 		before = self.get_cad_quote_custom_fields()

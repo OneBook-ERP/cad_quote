@@ -1,0 +1,192 @@
+{
+ "actions": [],
+ "autoname": "CQR-.#####",
+ "creation": "2026-12-02 21:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "customer",
+  "opportunity",
+  "quantities",
+  "status_column",
+  "status",
+  "generated_on",
+  "parse_seconds",
+  "error",
+  "files_section",
+  "files",
+  "assemblies_section",
+  "assemblies",
+  "parts_section",
+  "parts",
+  "flags_section",
+  "review_flags",
+  "audit_section",
+  "rate_card_snapshot"
+ ],
+ "fields": [
+  {
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Customer",
+   "options": "Customer",
+   "reqd": 1
+  },
+  {
+   "fieldname": "opportunity",
+   "fieldtype": "Link",
+   "label": "Opportunity",
+   "options": "Opportunity"
+  },
+  {
+   "description": "Comma-separated quantity breaks; defaults from CAD Quote Settings",
+   "fieldname": "quantities",
+   "fieldtype": "Data",
+   "label": "Quantities"
+  },
+  {
+   "fieldname": "status_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Draft",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "no_copy": 1,
+   "options": "Draft\nQueued\nProcessing\nReady for Review\nFailed",
+   "read_only": 1
+  },
+  {
+   "fieldname": "generated_on",
+   "fieldtype": "Datetime",
+   "label": "Generated On",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "parse_seconds",
+   "fieldtype": "Float",
+   "label": "Parse Seconds",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "error",
+   "fieldtype": "Small Text",
+   "label": "Error",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "files_section",
+   "fieldtype": "Section Break",
+   "label": "Files"
+  },
+  {
+   "fieldname": "files",
+   "fieldtype": "Table",
+   "label": "Files",
+   "options": "CAD Quote File"
+  },
+  {
+   "fieldname": "assemblies_section",
+   "fieldtype": "Section Break",
+   "label": "Assemblies"
+  },
+  {
+   "fieldname": "assemblies",
+   "fieldtype": "Table",
+   "label": "Assemblies",
+   "no_copy": 1,
+   "options": "CAD Quote Assembly"
+  },
+  {
+   "fieldname": "parts_section",
+   "fieldtype": "Section Break",
+   "label": "Parts"
+  },
+  {
+   "fieldname": "parts",
+   "fieldtype": "Table",
+   "label": "Parts",
+   "no_copy": 1,
+   "options": "CAD Quote Part"
+  },
+  {
+   "fieldname": "flags_section",
+   "fieldtype": "Section Break",
+   "label": "Review Flags"
+  },
+  {
+   "fieldname": "review_flags",
+   "fieldtype": "Table",
+   "label": "Review Flags",
+   "no_copy": 1,
+   "options": "CAD Quote Flag"
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "audit_section",
+   "fieldtype": "Section Break",
+   "label": "Audit"
+  },
+  {
+   "fieldname": "rate_card_snapshot",
+   "fieldtype": "Code",
+   "label": "Rate Card Snapshot",
+   "no_copy": 1,
+   "options": "JSON",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-02 21:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "CAD Quote",
+ "name": "CAD Quote Request",
+ "naming_rule": "Expression (old style)",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Sales Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Sales User",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "show_title_field_in_link": 0,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "customer",
+ "track_changes": 0
+}

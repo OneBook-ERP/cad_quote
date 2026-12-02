@@ -1,0 +1,247 @@
+{
+ "actions": [],
+ "creation": "2026-12-02 21:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "part_number",
+  "revision",
+  "description",
+  "assembly",
+  "duplicate_of",
+  "geometry_hash",
+  "dimensions_column",
+  "thickness",
+  "thickness_confidence",
+  "thickness_override",
+  "blank_length",
+  "blank_length_confidence",
+  "blank_length_override",
+  "blank_width",
+  "blank_width_confidence",
+  "blank_width_override",
+  "net_weight_g",
+  "weight_source",
+  "process_column",
+  "cut_length_mm",
+  "cut_length_mm_confidence",
+  "cut_length_mm_override",
+  "pierces",
+  "pierces_confidence",
+  "pierces_override",
+  "bends",
+  "bends_confidence",
+  "bends_override",
+  "part_cost",
+  "engine_confidence"
+ ],
+ "fields": [
+  {
+   "fieldname": "part_number",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Part Number",
+   "read_only": 1
+  },
+  {
+   "fieldname": "revision",
+   "fieldtype": "Data",
+   "label": "Revision",
+   "read_only": 1
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Data",
+   "label": "Description",
+   "read_only": 1
+  },
+  {
+   "fieldname": "assembly",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Assembly",
+   "read_only": 1
+  },
+  {
+   "fieldname": "duplicate_of",
+   "fieldtype": "Data",
+   "label": "Duplicate Of",
+   "read_only": 1
+  },
+  {
+   "fieldname": "geometry_hash",
+   "fieldtype": "Data",
+   "label": "Geometry Hash",
+   "read_only": 1
+  },
+  {
+   "fieldname": "dimensions_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "thickness",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Thickness (mm)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "thickness_confidence",
+   "fieldtype": "Select",
+   "label": "Thickness (mm) Confidence",
+   "options": "\nmeasured\nestimated\nmanual",
+   "read_only": 1
+  },
+  {
+   "description": "Blank = use the derived value",
+   "fieldname": "thickness_override",
+   "fieldtype": "Data",
+   "label": "Thickness (mm) Override"
+  },
+  {
+   "fieldname": "blank_length",
+   "fieldtype": "Float",
+   "in_list_view": 0,
+   "label": "Blank Length (mm)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "blank_length_confidence",
+   "fieldtype": "Select",
+   "label": "Blank Length (mm) Confidence",
+   "options": "\nmeasured\nestimated\nmanual",
+   "read_only": 1
+  },
+  {
+   "description": "Blank = use the derived value",
+   "fieldname": "blank_length_override",
+   "fieldtype": "Data",
+   "label": "Blank Length (mm) Override"
+  },
+  {
+   "fieldname": "blank_width",
+   "fieldtype": "Float",
+   "in_list_view": 0,
+   "label": "Blank Width (mm)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "blank_width_confidence",
+   "fieldtype": "Select",
+   "label": "Blank Width (mm) Confidence",
+   "options": "\nmeasured\nestimated\nmanual",
+   "read_only": 1
+  },
+  {
+   "description": "Blank = use the derived value",
+   "fieldname": "blank_width_override",
+   "fieldtype": "Data",
+   "label": "Blank Width (mm) Override"
+  },
+  {
+   "fieldname": "net_weight_g",
+   "fieldtype": "Float",
+   "label": "Net Weight (g)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "weight_source",
+   "fieldtype": "Data",
+   "label": "Weight Source",
+   "read_only": 1
+  },
+  {
+   "fieldname": "process_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "cut_length_mm",
+   "fieldtype": "Float",
+   "in_list_view": 0,
+   "label": "Cut Length (mm)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cut_length_mm_confidence",
+   "fieldtype": "Select",
+   "label": "Cut Length (mm) Confidence",
+   "options": "\nmeasured\nestimated\nmanual",
+   "read_only": 1
+  },
+  {
+   "description": "Blank = use the derived value",
+   "fieldname": "cut_length_mm_override",
+   "fieldtype": "Data",
+   "label": "Cut Length (mm) Override"
+  },
+  {
+   "fieldname": "pierces",
+   "fieldtype": "Int",
+   "in_list_view": 0,
+   "label": "Pierces",
+   "read_only": 1
+  },
+  {
+   "fieldname": "pierces_confidence",
+   "fieldtype": "Select",
+   "label": "Pierces Confidence",
+   "options": "\nmeasured\nestimated\nmanual",
+   "read_only": 1
+  },
+  {
+   "description": "Blank = use the derived value",
+   "fieldname": "pierces_override",
+   "fieldtype": "Data",
+   "label": "Pierces Override"
+  },
+  {
+   "fieldname": "bends",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Bends",
+   "read_only": 1
+  },
+  {
+   "fieldname": "bends_confidence",
+   "fieldtype": "Select",
+   "label": "Bends Confidence",
+   "options": "\nmeasured\nestimated\nmanual",
+   "read_only": 1
+  },
+  {
+   "description": "Blank = use the derived value",
+   "fieldname": "bends_override",
+   "fieldtype": "Data",
+   "label": "Bends Override"
+  },
+  {
+   "fieldname": "part_cost",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Part Cost",
+   "read_only": 1
+  },
+  {
+   "fieldname": "engine_confidence",
+   "fieldtype": "Code",
+   "hidden": 1,
+   "label": "Engine Confidence",
+   "options": "JSON",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-02 21:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "CAD Quote",
+ "name": "CAD Quote Part",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}
