@@ -93,3 +93,82 @@ def test_quantity_zero_raises():
 		price_request(_request(), CARD, quantity=0)
 	with pytest.raises(ValueError):
 		price_assembly("041", [], 0.0, CARD, quantity=0)
+
+
+def _kwargs(**overrides):
+	base = dict(
+		part_number="P1", thickness_mm=1.6, blank_length_mm=100.0, blank_width_mm=50.0,
+		net_weight_g=50.0, cut_length_mm=100.0, pierces=1, bends=1,
+	)
+	return {**base, **overrides}
+
+
+def test_net_weight_above_gross_blank_raises_naming_part():
+	part = PartInput(**_kwargs(net_weight_g=9999.0))
+	with pytest.raises(ValueError, match="P1"):
+		cost_part(part, CARD)
+
+
+def test_exactly_equal_blank_does_not_raise():
+	gross_g = 110 * 60 * 1.6 * CARD.density_g_cc / 1000
+	part = PartInput(**_kwargs(net_weight_g=gross_g))
+	assert cost_part(part, CARD).material > 0
+
+
+@pytest.mark.parametrize("thickness", [0, -1])
+def test_non_positive_thickness_raises(thickness):
+	with pytest.raises(ValueError):
+		PartInput(**_kwargs(thickness_mm=thickness))
+
+
+def test_invalid_part_counts_raise():
+	for override in ({"bends": -1}, {"pierces": 1.5}, {"cut_length_mm": -1.0}, {"part_number": ""}):
+		with pytest.raises(ValueError):
+			PartInput(**_kwargs(**override))
+
+
+def test_negative_weld_raises():
+	with pytest.raises(ValueError):
+		price_assembly("A", [PartInput(**_kwargs())], -500.0, CARD)
+
+
+def test_empty_parts_raises():
+	with pytest.raises(ValueError, match="no parts"):
+		price_assembly("A", [], 0.0, CARD)
+
+
+@pytest.mark.parametrize("round_to", [0, -5])
+def test_invalid_round_to_raises(round_to):
+	with pytest.raises(ValueError):
+		RateCard(round_to=round_to)
+
+
+@pytest.mark.parametrize("profit_pct", [1.0, 1.5])
+def test_on_price_profit_must_be_below_one(profit_pct):
+	with pytest.raises(ValueError):
+		RateCard(profit_basis="on_price", profit_pct=profit_pct)
+
+
+def test_on_cost_allows_profit_above_one():
+	assert RateCard(profit_pct=1.5).profit_pct == 1.5
+
+
+def test_bogus_profit_basis_and_negative_rate_raise():
+	with pytest.raises(ValueError):
+		RateCard(profit_basis="bogus")
+	with pytest.raises(ValueError):
+		RateCard(bend_charge=-1)
+
+
+@pytest.mark.parametrize("quantity", [2.5, True, 0])
+def test_invalid_quantity_raises(quantity):
+	with pytest.raises(ValueError):
+		price_request(_request(), CARD, quantity=quantity)
+	with pytest.raises(ValueError):
+		cost_part(PartInput(**_kwargs()), CARD, batch_quantity=quantity)
+
+
+def test_price_tiers_validates_every_quantity():
+	with pytest.raises(ValueError):
+		price_tiers(_request(), CARD, [1, 2.5])
+	assert price_tiers(_request(), CARD, []) == {}

@@ -111,6 +111,13 @@ class DxfFacts:
 	reason: str
 
 
+NON_NEGATIVE_RATE_FIELDS = (
+	"material_rate", "scrap_rate", "blank_margin_mm", "laser_rate_thick", "laser_rate_thin",
+	"pierce_charge", "bend_charge", "deburr_charge", "setup_charge", "weld_rate_per_mm",
+	"pickling_charge", "packing_pct", "overhead_pct", "profit_pct",
+)
+
+
 @dataclass(frozen=True)
 class RateCard:
 	"""Shop rates and markups; defaults are the CA147 workbook rates."""
@@ -134,6 +141,18 @@ class RateCard:
 	profit_basis: Literal["on_cost", "on_price"] = "on_cost"
 	round_to: float = 5.0
 
+	def __post_init__(self):
+		for name in NON_NEGATIVE_RATE_FIELDS:
+			if getattr(self, name) < 0:
+				raise ValueError(f"{name} must not be negative")
+		for name in ("density_g_cc", "thick_threshold_mm", "round_to"):
+			if getattr(self, name) <= 0:
+				raise ValueError(f"{name} must be positive")
+		if self.profit_basis not in ("on_cost", "on_price"):
+			raise ValueError(f"unknown profit_basis {self.profit_basis!r}")
+		if self.profit_basis == "on_price" and self.profit_pct >= 1:
+			raise ValueError("profit_pct must be below 1 when profit_basis is on_price")
+
 
 @dataclass(frozen=True)
 class PartInput:
@@ -146,6 +165,19 @@ class PartInput:
 	pierces: int
 	bends: int
 	geometry_hash: str | None = None
+
+	def __post_init__(self):
+		if not self.part_number:
+			raise ValueError("part_number must not be empty")
+		for name in ("thickness_mm", "blank_length_mm", "blank_width_mm", "net_weight_g"):
+			if getattr(self, name) <= 0:
+				raise ValueError(f"{self.part_number}: {name} must be positive")
+		if self.cut_length_mm < 0:
+			raise ValueError(f"{self.part_number}: cut_length_mm must not be negative")
+		for name in ("pierces", "bends"):
+			value = getattr(self, name)
+			if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+				raise ValueError(f"{self.part_number}: {name} must be a non-negative integer")
 
 
 @dataclass(frozen=True)

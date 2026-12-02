@@ -8,9 +8,12 @@ from cad_quote.engine.models import AssemblyPrice, PartCost, PartInput, RateCard
 AssemblyRequest = dict[str, tuple[list[PartInput], float]]
 
 
+SCRAP_TOLERANCE_KG = 1e-9
+
+
 def _require_quantity(quantity: int) -> None:
-	if quantity < 1:
-		raise ValueError(f"quantity must be at least 1, got {quantity}")
+	if not isinstance(quantity, int) or isinstance(quantity, bool) or quantity < 1:
+		raise ValueError(f"quantity must be at least 1, got {quantity!r}")
 
 
 def cost_part(part: PartInput, card: RateCard, batch_quantity: int = 1, charge_setup: bool = True) -> PartCost:
@@ -23,7 +26,13 @@ def cost_part(part: PartInput, card: RateCard, batch_quantity: int = 1, charge_s
 		* card.density_g_cc
 		/ 1e6
 	)
-	scrap_kg = gross_kg - part.net_weight_g / 1000
+	net_kg = part.net_weight_g / 1000
+	scrap_kg = gross_kg - net_kg
+	if scrap_kg < -SCRAP_TOLERANCE_KG:
+		raise ValueError(
+			f"{part.part_number}: net weight {net_kg:.4f} kg exceeds gross blank {gross_kg:.4f} kg; "
+			"check the blank size or the parsed weight"
+		)
 	material = gross_kg * card.material_rate - scrap_kg * card.scrap_rate
 	laser_rate = card.laser_rate_thick if part.thickness_mm > card.thick_threshold_mm else card.laser_rate_thin
 	laser = part.cut_length_mm / 1000 * laser_rate + part.pierces * card.pierce_charge
@@ -53,8 +62,15 @@ def price_assembly(
 	quantity: int = 1,
 	charge_setup: Callable[[PartInput], bool] | None = None,
 ) -> AssemblyPrice:
-	"""Price one assembly unit; quantity is the batch the setup is spread over."""
+	"""Price one assembly unit; quantity is the batch setup is spread over.
+
+	charge_setup=None charges setup for every part.
+	"""
 	_require_quantity(quantity)
+	if not parts:
+		raise ValueError(f"{assembly}: no parts")
+	if weld_length_mm < 0:
+		raise ValueError(f"{assembly}: weld length must not be negative")
 	lines = [
 		cost_part(part, card, quantity, charge_setup(part) if charge_setup else True) for part in parts
 	]
@@ -70,7 +86,11 @@ def price_assembly(
 
 
 def price_request(assemblies: AssemblyRequest, card: RateCard, quantity: int = 1) -> dict[str, AssemblyPrice]:
-	"""Price all assemblies; a geometry hash pays setup once, in its first occurrence."""
+	"""Price all assemblies; a geometry hash pays setup once, in its first occurrence.
+
+	Dict order decides which assembly bears a shared setup. The pre-ceil total across
+	assemblies is order-invariant; only the per-assembly ceil can move the quoted total.
+	"""
 	_require_quantity(quantity)
 	paid_hashes: set[str] = set()
 
@@ -92,4 +112,6 @@ def price_tiers(
 	assemblies: AssemblyRequest, card: RateCard, quantities: Sequence[int]
 ) -> dict[int, dict[str, AssemblyPrice]]:
 	"""Price the request at each quantity break."""
+	for quantity in quantities:
+		_require_quantity(quantity)
 	return {quantity: price_request(assemblies, card, quantity) for quantity in quantities}
