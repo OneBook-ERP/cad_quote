@@ -1,104 +1,20 @@
 from collections import defaultdict
-from dataclasses import dataclass
-from typing import Any
-
-from OCP.BRepAdaptor import BRepAdaptor_Surface
-from OCP.BRepGProp import BRepGProp
-from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane
-from OCP.GProp import GProp_GProps
-from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED, TopAbs_WIRE
-from OCP.TopoDS import TopoDS
 
 from cad_quote.engine.models import Derived, SheetFeatures, SolidFacts
-from cad_quote.engine.step_reader import get_sub_shapes
+from cad_quote.engine.sheet_faces import (
+	DISTANCE_TOLERANCE_MM,
+	PARALLEL_TOLERANCE,
+	CylinderFace,
+	PlaneFace,
+	classify_faces,
+	dot,
+	get_material_spacing,
+)
+from cad_quote.engine.sheet_flat import estimate_flat_features
 
 MAX_SHEET_THICKNESS_MM = 6.0
-DISTANCE_TOLERANCE_MM = 0.01
-PARALLEL_TOLERANCE = 1e-6
 VOLUME_TOLERANCE = 0.05
 PLAIN_BEND_FACE_EDGES = 4
-Vector = tuple[float, float, float]
-
-
-@dataclass(frozen=True)
-class PlaneFace:
-	"""A planar face with its outward normal and plane offset along that normal."""
-
-	normal: Vector
-	offset: float
-	area: float
-	inner_wires: int
-
-
-@dataclass(frozen=True)
-class CylinderFace:
-	"""A cylindrical face with its axis line, radius, axial length and boundary topology."""
-
-	location: Vector
-	axis: Vector
-	radius: float
-	length: float
-	area: float
-	inner_wires: int
-	edges: int
-
-
-def _dot(first: Vector, second: Vector) -> float:
-	return sum(a * b for a, b in zip(first, second, strict=True))
-
-
-def _vector(gp_object: Any) -> Vector:
-	return (gp_object.X(), gp_object.Y(), gp_object.Z())
-
-
-def _face_area(face: Any) -> float:
-	properties = GProp_GProps()
-	BRepGProp.SurfaceProperties_s(face, properties)
-	return properties.Mass()
-
-
-def _plane_face(face: Any, surface: BRepAdaptor_Surface) -> PlaneFace:
-	position = surface.Plane().Position()
-	sign = -1.0 if face.Orientation() == TopAbs_REVERSED else 1.0
-	normal = tuple(sign * value for value in _vector(position.Direction()))
-	wires = len(get_sub_shapes(face, TopAbs_WIRE))
-	return PlaneFace(normal, _dot(normal, _vector(position.Location())), _face_area(face), wires - 1)
-
-
-def _cylinder_face(face: Any, surface: BRepAdaptor_Surface) -> CylinderFace:
-	cylinder = surface.Cylinder()
-	axis = cylinder.Position()
-	length = surface.LastVParameter() - surface.FirstVParameter()
-	return CylinderFace(
-		location=_vector(axis.Location()),
-		axis=_vector(axis.Direction()),
-		radius=cylinder.Radius(),
-		length=length,
-		area=_face_area(face),
-		inner_wires=len(get_sub_shapes(face, TopAbs_WIRE)) - 1,
-		edges=len(get_sub_shapes(face, TopAbs_EDGE)),
-	)
-
-
-def classify_faces(shape: Any) -> tuple[list[PlaneFace], list[CylinderFace]]:
-	"""Split a shape's faces into planes and cylinders; other surface types are ignored."""
-	planes, cylinders = [], []
-	for item in get_sub_shapes(shape, TopAbs_FACE):
-		face = TopoDS.Face(item)
-		surface = BRepAdaptor_Surface(face)
-		if surface.GetType() == GeomAbs_Plane:
-			planes.append(_plane_face(face, surface))
-		elif surface.GetType() == GeomAbs_Cylinder:
-			cylinders.append(_cylinder_face(face, surface))
-	return planes, cylinders
-
-
-def get_material_spacing(first: PlaneFace, second: PlaneFace) -> float | None:
-	"""Distance across material between two opposite-facing planes, or None if they do not enclose it."""
-	if _dot(first.normal, second.normal) > -1 + PARALLEL_TOLERANCE:
-		return None
-	spacing = first.offset + second.offset
-	return spacing if spacing > DISTANCE_TOLERANCE_MM else None
 
 
 def get_dominant_spacing(planes: list[PlaneFace]) -> float | None:
@@ -132,11 +48,11 @@ def get_sheet_planes(planes: list[PlaneFace], thickness: float) -> list[PlaneFac
 
 def is_coaxial(first: CylinderFace, second: CylinderFace) -> bool:
 	"""True when both cylinders lie on the same axis line."""
-	if abs(_dot(first.axis, second.axis)) < 1 - PARALLEL_TOLERANCE:
+	if abs(dot(first.axis, second.axis)) < 1 - PARALLEL_TOLERANCE:
 		return False
 	offset = tuple(b - a for a, b in zip(first.location, second.location, strict=True))
-	along = _dot(offset, first.axis)
-	return _dot(offset, offset) - along * along <= DISTANCE_TOLERANCE_MM**2
+	along = dot(offset, first.axis)
+	return dot(offset, offset) - along * along <= DISTANCE_TOLERANCE_MM**2
 
 
 def get_axis_groups(cylinders: list[CylinderFace]) -> list[list[CylinderFace]]:
@@ -202,7 +118,7 @@ def get_pierce_count(sheet_planes: list[PlaneFace]) -> int:
 
 
 def analyze_sheet_metal(solid: SolidFacts) -> SheetFeatures:
-	"""Measure thickness, bends and pierces of a sheet-metal solid, or explain why it is unsupported."""
+	"""Measure thickness, bends, pierces and flat estimates of a sheet-metal solid, or explain why it is unsupported."""
 	planes, cylinders = classify_faces(solid.shape)
 	thickness = get_dominant_spacing(planes)
 	if thickness is None or thickness > MAX_SHEET_THICKNESS_MM:
@@ -216,12 +132,16 @@ def analyze_sheet_metal(solid: SolidFacts) -> SheetFeatures:
 		or get_volume_problem(solid, thickness, sheet_planes, bend_groups)
 		or get_through_cut_problem(sheet_planes)
 	)
-	if problem:
-		return SheetFeatures(unsupported_reason=problem)
+	flat = None if problem else estimate_flat_features(solid, sheet_planes, bend_groups, thickness)
+	if flat is None:
+		return SheetFeatures(
+			unsupported_reason=problem or "sheet faces are not all joined through bends; cannot unfold"
+		)
 	return SheetFeatures(
 		thickness_mm=Derived(round(thickness, 3), "measured", "STEP: dominant parallel-face spacing"),
 		bends=Derived(len(bend_groups), "measured", "STEP: coaxial inner/outer bend cylinders"),
 		pierces=Derived(
 			get_pierce_count(sheet_planes), "measured", "STEP: inner loops on sheet faces + outer contour"
 		),
+		**flat,
 	)
