@@ -1,21 +1,62 @@
-## CAD Quote
+<div align="center">
 
-CAD Quote turns a customer's sheet-metal drawing PDF and STEP model (optionally a DXF) into a draft ERPNext Quotation. It works in five steps:
+# CAD Quote
 
-1. Read the bill of materials and part sheets from the PDF.
-2. Measure each part in the STEP file: thickness, blank, cut length, pierces, bends and weld length.
-3. Price every quantity break with the rate card in **CAD Quote Settings**.
-4. Let a person review the result.
-5. Create the Items, BOMs and one draft Quotation.
+**From CAD files to an ERPNext Quotation, automatically.**
 
-After that, the standard ERPNext flow (Quotation → Sales Order → Delivery Note → Sales Invoice) continues unchanged.
+An open-source Frappe / ERPNext app that reads a customer's drawing PDF and STEP model, prices a sheet-metal part or assembly from your own rate card, and creates the Items, BOMs and a reviewable draft Quotation.
+
+Built by [OneBook](https://github.com/OneBook-ERP), ERPNext industry vertical app experts.
+
+[![CI](https://github.com/OneBook-ERP/cad_quote/actions/workflows/ci.yml/badge.svg)](https://github.com/OneBook-ERP/cad_quote/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](license.txt)
+
+</div>
+
+## Why
+
+Fabricators quote from engineering files. Someone opens the drawing, reads the bill of materials, measures cut length and bends, fills a costing sheet and keys a Quotation. It is slow, it is inconsistent, and repeat or revised parts are priced from scratch. CAD Quote does the reading and the arithmetic in the background and leaves the judgement to a person: every derived number carries a confidence, every guess raises a flag, and nothing is sent to the customer without review.
+
+## What it does
+
+- **Reads drawings.** Extracts the bill of materials, part numbers, revisions, material, finished sizes and weights from the PDF text layer (no OCR, no AI service).
+- **Measures the 3D model.** Reads STEP solids, matches them to BOM parts by mass, and derives thickness, bends, pierces, cut length, flat blank and an estimated weld length. Optional flat-pattern DXF files give exact cut data.
+- **Prices from your rates.** Material, scrap credit, laser, pierce, bend, deburr, setup, weld, pickling, packing, overhead and profit live in one settings page. Prices are produced for several quantity breaks, with setup shared across identical parts.
+- **Builds ERPNext records.** One Item per drawing and revision, BOMs with operations and workstations, and one draft Quotation with the quantity-break table and review flags.
+- **Handles real life.** Revision awareness (what did we quote for Rev A?), duplicate parts, overrides that survive a re-run, safe re-runs that never duplicate records, and tax templates chosen by company and customer state (GST, via India Compliance).
+- **Stays local.** Files are parsed on your own server. Nothing is sent to an outside service.
+
+## How it works
+
+1. Create a **CAD Quote Request** for a customer and attach each assembly's PDF and STEP (and DXF).
+2. **Generate** runs a background job and fills the assemblies, parts, prices and review flags.
+3. A person reviews, types overrides where needed, and presses **Reprice**.
+4. **Create Quotation** builds the Items, BOMs and a draft Quotation.
+5. The standard ERPNext flow continues: Quotation → Sales Order → Delivery Note → Sales Invoice.
+
+## Requirements
+
+- Frappe and ERPNext v16, Python 3.14.
+- [India Compliance](https://github.com/resilient-tech/india-compliance) for GST handling (the app works without it, but tax selection then compares plain states).
+- Bench workers running, because parsing runs on the `long` queue.
+
+## Status
+
+Version 1 targets sheet-metal parts: laser cutting, press-brake bending and TIG-welded assemblies in one material. Pricing was checked against a real customer costing workbook; the accuracy report lives in `cad_quote/engine/accuracy*.py`. See the v1 limits below. Rates shipped in the settings are placeholders: replace them with your own supplier and shop rates before quoting.
+
+## Contributing
+
+Issues and pull requests are welcome. Please run `ruff check .` and the engine tests before you open a pull request; the Frappe tests run in CI. See the Tests section below for the rules that keep test runs from touching real data.
 
 ### Install on a site
 
 ```bash
-pilot -b <bench> install-app <site> cad_quote
-pilot -b <bench> frappe --site <site> migrate
+bench get-app https://github.com/OneBook-ERP/cad_quote
+bench --site <site> install-app cad_quote
+bench --site <site> migrate
 ```
+
+In a pilot-managed bench use `pilot -b <bench> install-app <site> cad_quote` instead.
 
 Install and migrate create the custom fields and seed data (raw-material sheet Items, Workstations, Operations). Both steps are idempotent. Before the setup wizard has run, the sheet Items are skipped with an Error Log; the next migrate creates them. The custom fields belong to the CAD Quote module, so uninstalling the app removes them. Parsing runs as a background job on the `long` queue, so the bench workers must be running (`pilot -b <bench> start`).
 
@@ -166,10 +207,10 @@ Test hygiene rules:
 - Tests that depend on site data, such as the company address, patch the lookup so they do not change with the site.
 - The fingerprint test checks that the dev site keeps its Fiscal Year and Company counts and precision settings after a run. That protects the dev site, but it does not make a production site safe to test on.
 
-### Customer data
+### Sample data
 
-`tests/fixtures/ca147` holds a customer's original drawings and costing workbook. Do not push this repository to a public remote.
+`tests/fixtures/ca147` holds the sample drawings (PDF, STEP, DXF) and costing workbook the tests and the accuracy report run against.
 
 ### License
 
-MIT
+MIT, see [license.txt](license.txt).
