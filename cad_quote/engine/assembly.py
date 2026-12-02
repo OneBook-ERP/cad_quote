@@ -11,11 +11,15 @@ from OCP.TopExp import TopExp_Explorer
 from cad_quote.engine.models import Derived, SolidFacts
 
 WELD_EDGE_MIN_THICKNESS_FACTOR = 3.0
-CONTACT_TOLERANCE_MM = 0.01
+CONTACT_TOLERANCE_MM = 0.01  # closes STEP rounding gaps; far below any sheet thickness
 
 
 def fingerprint(solid: SolidFacts) -> str:
-	"""Placement-independent hash of volume, area and face counts (rounded to 0.5)."""
+	"""Placement-independent hash of volume, area and face counts (rounded to 0.5).
+
+	Chirality-blind by design: mirror/hand parts hash equal. Callers must surface a
+	"confirm not mirror/hand" review flag before sharing setup between duplicates.
+	"""
 	key = (
 		round(solid.volume_mm3 * 2),
 		round(solid.area_mm2 * 2),
@@ -49,7 +53,13 @@ def get_contact_edge_lengths(first: SolidFacts, second: SolidFacts) -> list[floa
 
 
 def estimate_weld_length(solids: dict[str, SolidFacts], thickness_mm: dict[str, float]) -> Derived:
-	"""Sum of contact edges longer than 3x the thinner part's thickness."""
+	"""Sum of contact edges longer than 3x the thinner part's thickness.
+
+	Upper bound: the whole outline of each contact patch is summed, both sides.
+	The 3x filter is sensitivity-prone on short tab edges: in CA147 031 the 4.7 mm
+	edges fall under a 4.8 mm threshold and are dropped, while in 041 the 003/007 pair
+	(1.2 mm thinner part, 3.6 mm threshold) keeps them, about 28 mm of the 462.2 mm total.
+	"""
 	total = 0.0
 	for (first, first_solid), (second, second_solid) in combinations(sorted(solids.items()), 2):
 		threshold = WELD_EDGE_MIN_THICKNESS_FACTOR * min(thickness_mm[first], thickness_mm[second])

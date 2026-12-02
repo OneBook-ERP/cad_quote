@@ -1,11 +1,12 @@
 import pytest
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
-from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
+from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
 from cad_quote.engine.assembly import estimate_weld_length, find_duplicate_groups, fingerprint
 from cad_quote.engine.sheet_metal import analyze_sheet_metal
 from cad_quote.engine.step_reader import solid_facts_from_shape
-from tests.engine.shapes import box
+from tests.engine.shapes import box, cylinder, l_bracket
 
 
 def _solid(shape, index=0):
@@ -36,6 +37,15 @@ def test_fingerprint_stable_under_rerun(ca147_solids):
 def test_fingerprint_ignores_placement_and_rotation():
 	original = box((0, 0, 0), (50, 30, 1.6))
 	assert fingerprint(_solid(original)) == fingerprint(_solid(_moved(original)))
+
+
+def test_fingerprint_is_blind_to_mirror_images_by_design():
+	"""Known, flagged limit: mirror/hand parts hash equal; Task 8 raises DUPLICATE_SHARED_SETUP."""
+	bracket = BRepAlgoAPI_Cut(l_bracket(), cylinder((-20, 8, -1), (0, 0, 1), 3, 5)).Shape()
+	transform = gp_Trsf()
+	transform.SetMirror(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 1, 0)))
+	mirrored = BRepBuilderAPI_Transform(bracket, transform, True).Shape()
+	assert fingerprint(_solid(bracket)) == fingerprint(_solid(mirrored))
 
 
 def test_find_duplicate_groups_sorted_and_min_two():
