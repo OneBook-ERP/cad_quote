@@ -55,7 +55,10 @@ class Comparison:
 	tolerance: Tolerance
 
 	@property
-	def error_pct(self) -> float:
+	def error_pct(self) -> float | None:
+		"""Signed error in percent of the workbook value; None when the workbook value is zero."""
+		if self.workbook == 0:
+			return None
 		return (self.derived - self.workbook) / self.workbook * 100
 
 	@property

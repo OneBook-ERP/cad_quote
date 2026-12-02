@@ -4,10 +4,10 @@ from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path
 
-from cad_quote.engine.assembly import estimate_weld_length, find_duplicate_groups, fingerprint
+from cad_quote.engine.assembly import estimate_weld_length, find_duplicate_groups
 from cad_quote.engine.costing import AssemblyRequest, price_request
 from cad_quote.engine.drawing_pdf import parse_drawing_pdf
-from cad_quote.engine.dxf_reader import read_dxf
+from cad_quote.engine.dxf_reader import DxfReadError, read_dxf
 from cad_quote.engine.models import (
 	AssemblyAnalysis,
 	AssemblyFiles,
@@ -21,7 +21,12 @@ from cad_quote.engine.models import (
 	SheetFeatures,
 	SolidFacts,
 )
-from cad_quote.engine.part_analysis import CAD_DENSITY_G_CC, build_part_input, get_part_sheet_weights
+from cad_quote.engine.part_analysis import (
+	CAD_DENSITY_G_CC,
+	build_part_input,
+	get_bom_row_flags,
+	get_part_sheet_weights,
+)
 from cad_quote.engine.sheet_metal import analyze_sheet_metal
 from cad_quote.engine.step_reader import match_solids_to_bom, read_step
 
@@ -45,18 +50,20 @@ def group_by_assembly(paths: Iterable[Path]) -> dict[str, AssemblyFiles]:
 def analyze_assembly(files: AssemblyFiles, card: RateCard = DEFAULT_CARD) -> AssemblyAnalysis:
 	"""Derive part inputs and review flags from one assembly's files; card validates the cost inputs.
 
+	Raises ValueError (no PDF), DrawingParseError (unreadable PDF) and StepReadError (unreadable STEP);
+	callers report these as a failed analysis, never a price. An unreadable DXF is only a warning.
 	A flat-pattern DXF is only recorded: overriding a part's cut data needs part-level DXF files (out of scope).
 	"""
 	if files.pdf is None:
 		raise ValueError(f"{files.base_name}: no drawing PDF")
 	drawing = parse_drawing_pdf(files.pdf)
-	dxf = read_dxf(files.dxf) if files.dxf else None
+	dxf, dxf_flags = read_optional_dxf(files.dxf)
 	if files.step is None:
 		missing = Flag("MISSING_STEP", "error", "no STEP file; part inputs cannot be derived")
 		analysis = AssemblyAnalysis(drawing, [], {}, None, [], [missing])
 	else:
 		analysis = analyze_parts(drawing, read_step(files.step), card)
-	return replace(analysis, dxf=dxf, flags=[*analysis.flags, *get_dxf_flags(dxf)])
+	return replace(analysis, dxf=dxf, flags=[*analysis.flags, *dxf_flags])
 
 
 def analyze_parts(
@@ -65,10 +72,12 @@ def analyze_parts(
 	"""Match already-read solids to the BOM and derive each part's price inputs."""
 	match = match_solids_to_bom(solids, get_part_sheet_weights(drawing), CAD_DENSITY_G_CC)
 	features = {part: analyze_sheet_metal(solid) for part, solid in match.matched.items()}
-	flags = get_match_flags(match)
+	flags = get_match_flags(match, has_multiple_quantity=any(row.quantity > 1 for row in drawing.bom))
 	parts = []
 	for row in drawing.bom:
-		if row.part_number not in match.matched:
+		row_flags = get_bom_row_flags(row, card)
+		flags += row_flags
+		if row_flags or row.part_number not in match.matched:
 			continue
 		part, part_flags = build_part_input(
 			row.part_number, match.matched[row.part_number], features[row.part_number], drawing, card
@@ -77,21 +86,22 @@ def analyze_parts(
 		if part is not None:
 			parts.append(part)
 	weld_length, weld_flags = get_weld_length(match.matched, features)
-	hashes = {part: fingerprint(solid) for part, solid in match.matched.items()}
+	hashes = {part.part_number: part.geometry_hash for part in parts}
 	return AssemblyAnalysis(
 		drawing, parts, features, weld_length, find_duplicate_groups(hashes), [*flags, *weld_flags]
 	)
 
 
-def get_match_flags(match: MatchResult) -> list[Flag]:
+def get_match_flags(match: MatchResult, has_multiple_quantity: bool = False) -> list[Flag]:
 	"""Flags for parts matched by elimination and for solids or parts left unmatched."""
+	extra = "; may be a further instance of a BOM row with quantity > 1" if has_multiple_quantity else ""
 	return [
 		*(
 			Flag("MATCHED_BY_ELIMINATION", "warn", "no part-sheet weight; matched to the one leftover solid", part)
 			for part in match.by_elimination
 		),
 		*(
-			Flag("UNMATCHED_SOLID", "error", f"STEP solid {index} matches no BOM part by mass")
+			Flag("UNMATCHED_SOLID", "error", f"STEP solid {index} matches no BOM part by mass{extra}")
 			for index in match.unmatched_solids
 		),
 		*(
@@ -113,11 +123,17 @@ def get_weld_length(
 	return weld, [Flag("WELD_ESTIMATED", "warn", message)]
 
 
-def get_dxf_flags(dxf: DxfFacts | None) -> list[Flag]:
-	"""Info flag when the supplied DXF is a drawing rather than a flat pattern."""
-	if dxf is None or dxf.is_flat_pattern:
-		return []
-	return [Flag("DXF_NOT_FLAT", "info", f"DXF not used: {dxf.reason}")]
+def read_optional_dxf(path: Path | None) -> tuple[DxfFacts | None, list[Flag]]:
+	"""Classify the optional DXF; unreadable warns, a drawing rather than a flat pattern is noted."""
+	if path is None:
+		return None, []
+	try:
+		dxf = read_dxf(path)
+	except DxfReadError as error:
+		return None, [Flag("DXF_UNREADABLE", "warn", f"DXF ignored: {error}")]
+	if dxf.is_flat_pattern:
+		return dxf, []
+	return dxf, [Flag("DXF_NOT_FLAT", "info", f"DXF not used: {dxf.reason}")]
 
 
 def flag_duplicate_groups(analyses: dict[str, AssemblyAnalysis]) -> list[Flag]:
@@ -165,5 +181,9 @@ def price_analyses(
 	quantity: int = 1,
 	weld_overrides: dict[str, float] | None = None,
 ) -> dict[str, AssemblyPrice]:
-	"""Price analysed assemblies as one request; weld length is the override if given, else the estimate."""
+	"""Price analysed assemblies as one request; weld length is the override if given, else the estimate.
+
+	Setup is shared between parts with equal geometry_hash; callers must also call
+	flag_duplicate_groups(analyses) to surface DUPLICATE_SHARED_SETUP for review.
+	"""
 	return price_request(get_pricing_request(analyses, weld_overrides), card, quantity)

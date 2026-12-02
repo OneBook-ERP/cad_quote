@@ -34,18 +34,21 @@ def _weights(analysis):
 	return {part.part_number: part.net_weight_g for part in analysis.parts}
 
 
-def _synthetic_drawing(weight_g):
+def _synthetic_drawing(weight_g, quantity=1, material="SS304"):
 	part_number = "TEST-001"
-	row = BomRow(1, part_number, "A", "test part", "MAKE", "SS304", "", 1.6, 30, 80, 1)
-	return DrawingFacts(
-		"TEST-000", "A", "test assembly", weight_g, bom=[row],
-		part_sheets={part_number: PartSheet(part_number, weight_g, None, None)},
-	)
+	row = BomRow(1, part_number, "A", "test part", "MAKE", material, "", 1.6, 30, 80, quantity)
+	sheets = {} if weight_g is None else {part_number: PartSheet(part_number, weight_g, None, None)}
+	return DrawingFacts("TEST-000", "A", "test assembly", weight_g, bom=[row], part_sheets=sheets)
 
 
-def _synthetic_analysis(shape, card=CARD):
-	solid = solid_facts_from_shape(shape)
-	return analyze_parts(_synthetic_drawing(solid.volume_mm3 * 8.0 / 1000), [solid], card)
+def _synthetic_analysis(shape, card=CARD, quantity=1, material="SS304", copies=1):
+	solids = [solid_facts_from_shape(shape, index) for index in range(copies)]
+	drawing = _synthetic_drawing(solids[0].volume_mm3 * 8.0 / 1000, quantity, material)
+	return analyze_parts(drawing, solids, card)
+
+
+def _error_codes(analysis):
+	return {(flag.code, flag.part_number) for flag in analysis.flags if flag.severity == "error"}
 
 
 def test_group_by_assembly(fixtures_dir):
@@ -179,3 +182,42 @@ def test_parse_time_under_60_seconds(pdf_path, step_path, dxf_path):
 	started = time.perf_counter()
 	analyze_assembly(AssemblyFiles(OK_CHUTE, pdf_path("041"), step_path("041"), dxf_path("041")))
 	assert time.perf_counter() - started < 60
+
+
+def test_bom_quantity_above_one_is_refused():
+	analysis = _synthetic_analysis(l_bracket(), quantity=2)
+	assert analysis.parts == []
+	assert ("UNSUPPORTED_BOM_QUANTITY", "TEST-001") in _error_codes(analysis)
+	assert "BOM quantity 2 not supported in v1" in " ".join(flag.message for flag in analysis.flags)
+	with pytest.raises(ValueError, match="UNSUPPORTED_BOM_QUANTITY"):
+		price_analyses({"TEST-000": analysis}, CARD)
+
+
+def test_bom_quantity_with_second_solid_names_the_quantity():
+	analysis = _synthetic_analysis(l_bracket(), quantity=2, copies=2)
+	assert ("UNSUPPORTED_BOM_QUANTITY", "TEST-001") in _error_codes(analysis)
+	extra = [flag for flag in analysis.flags if flag.code == "UNMATCHED_SOLID"]
+	assert all("quantity > 1" in flag.message for flag in extra)
+
+
+def test_material_other_than_rate_card_is_refused():
+	analysis = _synthetic_analysis(l_bracket(), material="MS")
+	assert analysis.parts == []
+	assert ("UNSUPPORTED_MATERIAL", "TEST-001") in _error_codes(analysis)
+	assert [part.part_number for part in _synthetic_analysis(l_bracket(), material="ss 304").parts] == ["TEST-001"]
+
+
+def test_corrupt_dxf_is_flagged_and_analysis_continues(tmp_path, pdf_path, step_path):
+	corrupt = tmp_path / f"{OK_CHUTE}.DXF"
+	corrupt.write_text("not a dxf")
+	analysis = analyze_assembly(AssemblyFiles(OK_CHUTE, pdf_path("041"), step_path("041"), corrupt))
+	assert analysis.dxf is None
+	assert ("DXF_UNREADABLE", "warn") in {(flag.code, flag.severity) for flag in analysis.flags}
+	assert len(analysis.parts) == 4 and not analysis.has_errors
+
+
+def test_non_finite_volume_matched_by_elimination_is_flagged():
+	solid = replace(solid_facts_from_shape(l_bracket()), volume_mm3=math.nan)
+	analysis = analyze_parts(_synthetic_drawing(None), [solid], CARD)
+	assert analysis.parts == []
+	assert ("NON_FINITE_VALUE", "TEST-001") in _error_codes(analysis)

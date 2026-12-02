@@ -5,11 +5,13 @@ import pytest
 from cad_quote.engine.accuracy import (
 	METRICS,
 	TIER_QUANTITIES,
+	AccuracyReport,
 	Comparison,
 	Tolerance,
 	build_accuracy_report,
 	main,
 )
+from cad_quote.engine.accuracy_markdown import get_findings, render_markdown
 from cad_quote.engine.workbook import find_workbook, read_workbook
 from tests.engine.conftest import FIXTURES_DIR
 from tests.engine.golden import ASSEMBLIES, PARTS, short_part_number
@@ -59,6 +61,7 @@ def test_accuracy_report_covers_ac7(report):
 		assert all(math.isfinite(metric.derived) and math.isfinite(metric.error_pct) for metric in row.metrics.values())
 		assert row.metrics["thickness"].passed, row
 		assert row.metrics["net weight"].passed, row
+		assert not row.failed_metrics, row
 	assert [assembly.drawing_number for assembly in report.assemblies] == ["CA147-180-031-000", "CA147-180-041-000"]
 	for assembly in report.assemblies:
 		assert "WELD_ESTIMATED" in {flag.code for flag in assembly.flags}
@@ -74,3 +77,17 @@ def test_accuracy_cli_writes_markdown(fixtures_dir, tmp_path):
 	for heading in ("## Parts", "## Assemblies", "## Quantity breaks", "## Findings"):
 		assert heading in text
 	assert all(f"CA147-180-{short}" in text for short in PARTS)
+	for short in ASSEMBLIES:
+		assert f"CA147-180-{short}-000: estimated weld" in text
+
+
+def test_zero_workbook_value_has_no_error_percent():
+	metric = Comparison(0.0, 0.0, Tolerance("relative", 0.10))
+	assert metric.error_pct is None
+	assert metric.passed
+
+
+def test_findings_without_parts():
+	report = AccuracyReport([], ["CA147-X"], [], {}, 0.0, [])
+	assert "Not derived (no part input): CA147-X" in get_findings(report)
+	assert "## Findings" in render_markdown(report)

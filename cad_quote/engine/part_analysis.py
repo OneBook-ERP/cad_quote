@@ -2,7 +2,7 @@ import math
 
 from cad_quote.engine.assembly import fingerprint
 from cad_quote.engine.costing import cost_part
-from cad_quote.engine.models import DrawingFacts, Flag, PartInput, RateCard, SheetFeatures, SolidFacts
+from cad_quote.engine.models import BomRow, DrawingFacts, Flag, PartInput, RateCard, SheetFeatures, SolidFacts
 
 CAD_DENSITY_G_CC = 8.0
 FEATURE_FIELDS = (
@@ -16,6 +16,23 @@ def get_part_sheet_weights(drawing: DrawingFacts) -> dict[str, float | None]:
 		row.part_number: sheet.net_weight_g if (sheet := drawing.part_sheets.get(row.part_number)) else None
 		for row in drawing.bom
 	}
+
+
+def normalize_material(material: str) -> str:
+	"""Material text without case, spaces or hyphens, so "SS 304" equals "SS304"."""
+	return "".join(material.split()).replace("-", "").upper()
+
+
+def get_bom_row_flags(row: BomRow, card: RateCard) -> list[Flag]:
+	"""Errors for BOM rows the v1 costing cannot price: child quantity above one or another material."""
+	flags = []
+	if row.quantity != 1:
+		message = f"BOM quantity {row.quantity} not supported in v1 (part {row.part_number})"
+		flags.append(Flag("UNSUPPORTED_BOM_QUANTITY", "error", message, row.part_number))
+	if normalize_material(row.material) != normalize_material(card.material):
+		message = f"material {row.material!r} is not the rate card's {card.material!r}; cannot price"
+		flags.append(Flag("UNSUPPORTED_MATERIAL", "error", message, row.part_number))
+	return flags
 
 
 def get_net_weight(part_number: str, solid: SolidFacts, drawing: DrawingFacts) -> tuple[float, list[Flag]]:
@@ -42,10 +59,10 @@ def get_estimate_flags(part_number: str, features: SheetFeatures) -> list[Flag]:
 	return flags
 
 
-def get_non_finite_fields(features: SheetFeatures, net_weight_g: float) -> list[str]:
-	"""Names of derived values that are NaN or infinite."""
+def get_non_finite_fields(features: SheetFeatures, net_weight_g: float, solid: SolidFacts) -> list[str]:
+	"""Names of derived values, including the solid's volume and area, that are NaN or infinite."""
 	values = {name: getattr(features, name).value for name in FEATURE_FIELDS}
-	values["net_weight_g"] = net_weight_g
+	values.update(net_weight_g=net_weight_g, volume_mm3=solid.volume_mm3, area_mm2=solid.area_mm2)
 	return [name for name, value in values.items() if not math.isfinite(value)]
 
 
@@ -74,7 +91,7 @@ def build_part_input(
 		return None, [Flag("UNSUPPORTED_GEOMETRY", "error", features.unsupported_reason, part_number)]
 	net_weight_g, flags = get_net_weight(part_number, solid, drawing)
 	flags += get_estimate_flags(part_number, features)
-	non_finite = get_non_finite_fields(features, net_weight_g)
+	non_finite = get_non_finite_fields(features, net_weight_g, solid)
 	if non_finite:
 		message = f"non-finite derived values: {', '.join(non_finite)}"
 		return None, [*flags, Flag("NON_FINITE_VALUE", "error", message, part_number)]

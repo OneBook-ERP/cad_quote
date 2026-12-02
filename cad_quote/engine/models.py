@@ -121,8 +121,9 @@ NON_NEGATIVE_RATE_FIELDS = (
 
 @dataclass(frozen=True)
 class RateCard:
-	"""Shop rates and markups; defaults are the CA147 workbook rates."""
+	"""Shop rates and markups; defaults are the CA147 workbook rates for the one material they price."""
 
+	material: str = "SS304"
 	material_rate: float = 260.0
 	scrap_rate: float = 110.0
 	density_g_cc: float = 7.93

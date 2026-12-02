@@ -15,7 +15,8 @@ def _number(value: float) -> str:
 
 def _cell(metric: "Comparison") -> str:
 	verdict = "" if metric.passed else " **FAIL**"
-	return f"{_number(metric.derived)} / {_number(metric.workbook)} ({metric.error_pct:+.1f}%){verdict}"
+	error = "n/a" if metric.error_pct is None else f"{metric.error_pct:+.1f}%"
+	return f"{_number(metric.derived)} / {_number(metric.workbook)} ({error}){verdict}"
 
 
 def _table(header: list[str], rows: list[list[str]]) -> list[str]:
@@ -87,11 +88,12 @@ def get_findings(report: "AccuracyReport") -> list[str]:
 		f"{row.part_number} {name}: {_cell(row.metrics[name])} outside {row.metrics[name].tolerance.label}"
 		for row in report.parts for name in row.failed_metrics
 	]
-	findings = failures or [f"All {len(report.parts)} part rows pass the AC-7 tolerances."]
+	passing = f"All {len(report.parts)} part rows pass the AC-7 tolerances." if report.parts else "No part rows derived."
+	findings = failures or [passing]
 	findings += [f"Not derived (no part input): {number}" for number in report.missing_parts]
-	for name in ("cut length", "blank area"):
-		worst = max(report.parts, key=lambda row: abs(row.metrics[name].error_pct))
-		findings.append(f"Largest {name} error: {worst.part_number} {worst.metrics[name].error_pct:+.1f}%.")
+	for name in ("cut length", "blank area") if report.parts else ():
+		worst = max(report.parts, key=lambda row: abs(row.metrics[name].error_pct or 0))
+		findings.append(f"Largest {name} error: {worst.part_number} {_cell(worst.metrics[name])}.")
 	findings += [
 		f"Net weight of {row.part_number} comes from STEP volume (no PDF part sheet)."
 		for row in report.parts if row.net_weight_source == "STEP"
