@@ -12,6 +12,8 @@ PART_INPUTS = {
 	"bends": "bends",
 }
 INTEGER_INPUTS = ("pierces", "bends")
+# Flags the Item/BOM builder owns: cleared on every build and before every pricing run.
+BUILDER_FLAGS = ("HSN_MISSING", "SHEET_ITEM_MISSING", "BOM_NOT_DEFAULT", "BOM_REPLACED")
 
 
 def parse_override(value, label: str, is_integer: bool = False) -> float | int | None:

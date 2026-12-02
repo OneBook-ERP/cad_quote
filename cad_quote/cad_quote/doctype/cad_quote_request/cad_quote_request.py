@@ -21,6 +21,7 @@ from cad_quote.engine.pipeline import flag_duplicate_groups
 from cad_quote.quote_request.files import set_file_rows
 from cad_quote.quote_request.overrides import dump_overrides, get_override_store, load_overrides
 from cad_quote.quote_request.rows import (
+	BUILDER_FLAGS,
 	PART_INPUTS,
 	get_assembly_row,
 	get_engine_confidence,
@@ -173,8 +174,9 @@ class CADQuoteRequest(Document):
 			row.duplicate_of = duplicate_of.get(row.part_number)
 
 	def set_effective_values(self):
-		"""Confidence, weld length used and OVERRIDE_APPLIED flags from the current overrides."""
-		self.set("review_flags", [row for row in self.review_flags if row.code != "OVERRIDE_APPLIED"])
+		"""Confidence, weld length used and OVERRIDE_APPLIED flags; builder flags are dropped."""
+		dropped = ("OVERRIDE_APPLIED", *BUILDER_FLAGS)
+		self.set("review_flags", [row for row in self.review_flags if row.code not in dropped])
 		for row in self.parts:
 			self.set_part_confidence(row)
 		for row in self.assemblies:

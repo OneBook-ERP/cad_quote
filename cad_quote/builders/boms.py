@@ -9,8 +9,8 @@ from frappe.utils import flt
 
 from cad_quote.builders.items import get_item_code
 from cad_quote.engine.costing import cost_part, get_gross_kg
-from cad_quote.engine.models import RateCard
-from cad_quote.quote_request.rows import get_part_input
+from cad_quote.engine.models import Flag, RateCard
+from cad_quote.quote_request.rows import get_flag_row, get_part_input
 from cad_quote.setup.seed import OPERATION_WORKSTATIONS
 
 PART_OPERATIONS = (("Laser Cutting", "laser"), ("Bending", "bending"), ("Deburring", "deburr"))
@@ -29,6 +29,14 @@ class RequestBoms:
 	def __init__(self, request):
 		self.request = request
 		self.card = RateCard(**json.loads(request.rate_card_snapshot))
+		self.company = erpnext.get_default_company()
+		if not self.company:
+			frappe.throw(_("Set a default Company before building BOMs"))
+		self.currency = frappe.get_cached_value("Company", self.company, "default_currency")
+
+	def get_header(self, item_code: str) -> dict:
+		"""Spec fields every BOM shares; company and currency are hashed too."""
+		return {"item": item_code, "company": self.company, "currency": self.currency}
 
 	def get_part_rows(self, assembly_row) -> list:
 		return [row for row in self.request.parts if row.assembly == assembly_row.drawing_number]
@@ -44,7 +52,7 @@ class RequestBoms:
 			frappe.throw(_("{0}: blank weight rounds to zero kg").format(row.part_number))
 		operations = [(operation, getattr(cost, component)) for operation, component in PART_OPERATIONS]
 		return {
-			"item": get_item_code(row.part_number, row.revision),
+			**self.get_header(get_item_code(row.part_number, row.revision)),
 			"items": [
 				{
 					"item_code": self.get_sheet_item_code(row),
@@ -60,7 +68,7 @@ class RequestBoms:
 		weld = assembly_row.weld_length_mm * self.card.weld_rate_per_mm
 		operations = get_operation_rows([("TIG Welding", weld), ("Pickling", self.card.pickling_charge)])
 		return {
-			"item": get_item_code(assembly_row.drawing_number, assembly_row.revision),
+			**self.get_header(get_item_code(assembly_row.drawing_number, assembly_row.revision)),
 			"items": [
 				{
 					"item_code": spec["item"],
@@ -82,10 +90,10 @@ def upsert_bom(request, assembly_row) -> str:
 	boms = RequestBoms(request)
 	part_specs = [boms.get_part_spec(row) for row in boms.get_part_rows(assembly_row)]
 	spec = boms.get_assembly_spec(assembly_row, part_specs)
-	cancel_stale_boms(spec["item"], get_content_hash(spec))
+	cancel_stale_boms(request, spec["item"], get_content_hash(spec))
 	for part_spec in part_specs:
-		ensure_bom(part_spec, request.name)
-	return ensure_bom(spec, request.name)
+		ensure_bom(request, part_spec)
+	return ensure_bom(request, spec)
 
 
 def cancel_stale_assembly_boms(request):
@@ -94,7 +102,7 @@ def cancel_stale_assembly_boms(request):
 	for row in request.assemblies:
 		part_specs = [boms.get_part_spec(part) for part in boms.get_part_rows(row)]
 		spec = boms.get_assembly_spec(row, part_specs)
-		cancel_stale_boms(spec["item"], get_content_hash(spec))
+		cancel_stale_boms(request, spec["item"], get_content_hash(spec))
 
 
 def get_missing_sheet_items(request) -> dict[str, str]:
@@ -135,17 +143,20 @@ def find_bom(item_code: str, content_hash: str) -> str | None:
 	return frappe.db.get_value("BOM", filters)
 
 
-def ensure_bom(spec: dict, request_name: str) -> str:
+def ensure_bom(request, spec: dict) -> str:
 	content_hash = get_content_hash(spec)
 	existing = find_bom(spec["item"], content_hash)
 	if existing:
 		return existing
-	cancel_stale_boms(spec["item"], content_hash)
-	return create_bom(spec, content_hash, request_name)
+	cancel_stale_boms(request, spec["item"], content_hash)
+	return create_bom(request, spec, content_hash)
 
 
-def cancel_stale_boms(item_code: str, content_hash: str):
-	"""Cancel this app's active BOMs of the item with other content; BOMs made by hand stay."""
+def cancel_stale_boms(request, item_code: str, content_hash: str):
+	"""Cancel this app's active BOMs of the item with other content; BOMs made by hand stay.
+
+	Replacing another request's BOM adds a BOM_REPLACED flag.
+	"""
 	filters = [
 		["item", "=", item_code],
 		["docstatus", "=", 1],
@@ -153,39 +164,60 @@ def cancel_stale_boms(item_code: str, content_hash: str):
 		["cq_content_hash", "is", "set"],
 		["cq_content_hash", "!=", content_hash],
 	]
-	for name in frappe.get_all("BOM", filters=filters, pluck="name"):
+	for bom in frappe.get_all("BOM", filters=filters, fields=["name", "cq_request"]):
 		try:
-			frappe.get_doc("BOM", name).cancel()
+			frappe.get_doc("BOM", bom.name).cancel()
 		except frappe.ValidationError as error:
 			frappe.throw(
-				_("Cannot replace BOM {0} of Item {1}: {2}").format(name, item_code, error),
+				_("Cannot replace BOM {0} of Item {1}: {2}").format(bom.name, item_code, error),
 				frappe.ValidationError,
 			)
+		if bom.cq_request and bom.cq_request != request.name:
+			message = f"replaced BOM {bom.name} of {item_code} built by {bom.cq_request}"
+			add_flag(request, Flag("BOM_REPLACED", "warn", message))
 
 
-def create_bom(spec: dict, content_hash: str, request_name: str) -> str:
-	company = erpnext.get_default_company()
-	if not company:
-		frappe.throw(_("Set a default Company before building BOMs"))
+def create_bom(request, spec: dict, content_hash: str) -> str:
+	"""Submit the BOM; it becomes the default unless a hand-made BOM already is."""
+	manual_default = get_manual_default_bom(spec["item"])
+	if manual_default:
+		message = f"{spec['item']} keeps its hand-made default BOM {manual_default}"
+		add_flag(request, Flag("BOM_NOT_DEFAULT", "warn", message))
 	bom = frappe.get_doc(
 		{
 			"doctype": "BOM",
 			"item": spec["item"],
-			"company": company,
-			"currency": frappe.get_cached_value("Company", company, "default_currency"),
+			"company": spec["company"],
+			"currency": spec["currency"],
 			"quantity": 1,
 			"with_operations": 1,
 			"is_active": 1,
-			"is_default": 1,
+			"is_default": 0 if manual_default else 1,
 			"items": [get_bom_item(row) for row in spec["items"]],
 			"operations": spec["operations"],
 			"cq_content_hash": content_hash,
-			"cq_request": request_name,
+			"cq_request": request.name,
 		}
 	)
 	bom.insert()
 	bom.submit()
 	return bom.name
+
+
+def get_manual_default_bom(item_code: str) -> str | None:
+	filters = [
+		["item", "=", item_code],
+		["docstatus", "=", 1],
+		["is_active", "=", 1],
+		["is_default", "=", 1],
+		["cq_content_hash", "is", "not set"],
+	]
+	names = frappe.get_all("BOM", filters=filters, pluck="name", limit=1)
+	return names[0] if names else None
+
+
+def add_flag(request, flag: Flag):
+	request.append("review_flags", get_flag_row(flag, None))
 
 
 def get_bom_item(row: dict) -> dict:

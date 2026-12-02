@@ -2,25 +2,34 @@ import frappe
 from frappe import _
 
 from cad_quote.builders.boms import cancel_stale_assembly_boms, get_missing_sheet_items, upsert_bom
-from cad_quote.builders.items import get_default_hsn_code, is_hsn_required, upsert_item
+from cad_quote.builders.items import (
+	get_default_hsn_code,
+	get_item_group,
+	get_item_group_hsn_code,
+	is_hsn_required,
+	upsert_item,
+)
 from cad_quote.engine.models import Flag
 from cad_quote.jobs import commit_outside_tests
-from cad_quote.quote_request.rows import get_flag_row, get_part_input
+from cad_quote.quote_request.rows import BUILDER_FLAGS, get_flag_row, get_part_input
 
 DOCTYPE = "CAD Quote Request"
-BUILDER_FLAGS = ("HSN_MISSING", "SHEET_ITEM_MISSING")
 
 
 def build_items_and_boms(request) -> dict[str, str]:
 	"""Create or reuse the Items and submitted BOMs of a priced request under a row lock.
 
 	Returns part number or drawing number → Item code and writes the codes and BOMs back on the rows.
+	Must be the first write of its transaction, and callers must not catch its errors and commit:
+	a failure part-way leaves cancelled or new BOMs that only a rollback undoes.
 	"""
 	request = frappe.get_doc(DOCTYPE, request.name, for_update=True)
 	request.set("review_flags", [row for row in request.review_flags if row.code not in BUILDER_FLAGS])
 	validate_buildable(request)
 	check_sheet_items(request)
 	item_codes = upsert_items(request, get_hsn_code(request))
+	for item_code in sorted(set(item_codes.values())):
+		frappe.db.get_value("Item", item_code, "name", for_update=True)
 	cancel_stale_assembly_boms(request)
 	for row in request.assemblies:
 		row.bom_no = upsert_bom(request, row)
@@ -49,14 +58,14 @@ def validate_buildable(request):
 
 
 def check_sheet_items(request):
-	"""Refuse a thickness without a raw-material Item and keep an error flag for each part."""
+	"""Refuse a thickness without a raw-material Item; a warn flag points at each part until the next pricing."""
 	missing = get_missing_sheet_items(request)
 	if not missing:
 		return
 	assemblies = {row.part_number: row.assembly for row in request.parts}
 	for part_number, item_code in missing.items():
 		message = f"no raw-material Item {item_code}; create it or correct the thickness"
-		flag = Flag("SHEET_ITEM_MISSING", "error", message, part_number)
+		flag = Flag("SHEET_ITEM_MISSING", "warn", message, part_number)
 		request.append("review_flags", get_flag_row(flag, assemblies[part_number]))
 	request.save()
 	commit_outside_tests()
@@ -69,10 +78,12 @@ def check_sheet_items(request):
 
 
 def get_hsn_code(request) -> str | None:
-	"""The settings HSN code; blank warns on the request unless GST Settings require one."""
+	"""The settings HSN code; blank falls back to the assembly Item Group's code, else warns or refuses."""
 	code = get_default_hsn_code()
 	if code:
 		return code
+	if get_item_group_hsn_code(get_item_group(is_assembly=True)):
+		return None
 	if is_hsn_required():
 		frappe.throw(
 			_(

@@ -1,6 +1,7 @@
 from dataclasses import fields
 
 import frappe
+from frappe import _
 from frappe.model.document import Document
 from frappe.utils import flt
 
@@ -18,6 +19,21 @@ class CADQuoteSettings(Document):
 			self.get_default_quantities()
 		except ValueError as error:
 			frappe.throw(str(error), frappe.ValidationError)
+		self.validate_hsn_code()
+
+	def validate_hsn_code(self):
+		"""With India Compliance, a set code must be a known GST HSN Code that passes its own checks."""
+		self.default_hsn_code = (self.default_hsn_code or "").strip()
+		if not self.default_hsn_code or "india_compliance" not in frappe.get_installed_apps():
+			return
+		if not frappe.db.exists("GST HSN Code", self.default_hsn_code):
+			frappe.throw(
+				_("Default HSN Code {0} is not a GST HSN Code").format(self.default_hsn_code),
+				frappe.ValidationError,
+			)
+		from india_compliance.gst_india.doctype.gst_hsn_code.gst_hsn_code import validate_hsn_code
+
+		validate_hsn_code(self.default_hsn_code)
 
 	def as_rate_card(self) -> RateCard:
 		"""Build the engine rate card from these settings."""
