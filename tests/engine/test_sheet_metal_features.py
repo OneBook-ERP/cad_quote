@@ -1,5 +1,5 @@
 import pytest
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
@@ -97,8 +97,48 @@ def test_blind_pocket_unsupported():
 	assert result.pierces is None
 
 
+def _cylinder(origin: tuple[float, float, float], direction: tuple[float, float, float], radius, height):
+	return BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*origin), gp_Dir(*direction)), radius, height).Shape()
+
+
+def _l_bracket():
+	"""L-bracket, t=1.6, inner bend radius 2, bend axis along Y through (0, y, 3.6)."""
+	ring = BRepAlgoAPI_Cut(
+		_cylinder((0, 0, 3.6), (0, 1, 0), 3.6, 30), _cylinder((0, 0, 3.6), (0, 1, 0), 2.0, 30)
+	)
+	bend = BRepAlgoAPI_Common(ring.Shape(), _box((0, 0, 0), (3.6, 30, 3.6))).Shape()
+	base = BRepAlgoAPI_Fuse(_box((-40, 0, 0), (40, 30, 1.6)), bend).Shape()
+	return BRepAlgoAPI_Fuse(base, _box((2.0, 0, 3.6), (1.6, 30, 40))).Shape()
+
+
+def test_l_bracket_hole_in_base():
+	part = BRepAlgoAPI_Cut(_l_bracket(), _cylinder((-20, 15, -1), (0, 0, 1), 1.5, 4)).Shape()
+	result = analyze_sheet_metal(solid_facts_from_shape(part))
+	assert result.unsupported_reason is None
+	assert result.thickness_mm.value == pytest.approx(1.6, abs=0.01)
+	assert result.bends.value == 1
+	assert result.pierces.value == 2
+
+
+def test_l_bracket_hole_through_bend_unsupported():
+	hole = _cylinder((-1.0, 15, 4.6), (1, 0, -1), 1.5, 8)
+	part = BRepAlgoAPI_Cut(_l_bracket(), hole).Shape()
+	result = analyze_sheet_metal(solid_facts_from_shape(part))
+	assert "crosses a bend" in result.unsupported_reason
+	assert result.thickness_mm is None
+	assert result.bends is None
+	assert result.pierces is None
+
+
 def test_confidence_is_measured_for_counts(features):
 	for part, result in features.items():
 		for derived in (result.thickness_mm, result.bends, result.pierces):
 			assert derived.confidence == "measured", part
 			assert derived.source, part
+
+
+def test_l_bracket_cut_out_across_bend_tangent_unsupported():
+	part = BRepAlgoAPI_Cut(_l_bracket(), _box((-3, 10, -1), (5, 6, 6))).Shape()
+	result = analyze_sheet_metal(solid_facts_from_shape(part))
+	assert "crosses a bend" in result.unsupported_reason
+	assert result.pierces is None

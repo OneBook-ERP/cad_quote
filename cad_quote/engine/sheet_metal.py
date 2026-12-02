@@ -6,7 +6,7 @@ from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepGProp import BRepGProp
 from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane
 from OCP.GProp import GProp_GProps
-from OCP.TopAbs import TopAbs_FACE, TopAbs_REVERSED, TopAbs_WIRE
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED, TopAbs_WIRE
 from OCP.TopoDS import TopoDS
 
 from cad_quote.engine.models import Derived, SheetFeatures, SolidFacts
@@ -16,6 +16,7 @@ MAX_SHEET_THICKNESS_MM = 6.0
 DISTANCE_TOLERANCE_MM = 0.01
 PARALLEL_TOLERANCE = 1e-6
 VOLUME_TOLERANCE = 0.05
+PLAIN_BEND_FACE_EDGES = 4
 Vector = tuple[float, float, float]
 
 
@@ -31,13 +32,15 @@ class PlaneFace:
 
 @dataclass(frozen=True)
 class CylinderFace:
-	"""A cylindrical face with its axis line, radius and axial length."""
+	"""A cylindrical face with its axis line, radius, axial length and boundary topology."""
 
 	location: Vector
 	axis: Vector
 	radius: float
 	length: float
 	area: float
+	inner_wires: int
+	edges: int
 
 
 def _dot(first: Vector, second: Vector) -> float:
@@ -67,7 +70,13 @@ def _cylinder_face(face: Any, surface: BRepAdaptor_Surface) -> CylinderFace:
 	axis = cylinder.Position()
 	length = surface.LastVParameter() - surface.FirstVParameter()
 	return CylinderFace(
-		_vector(axis.Location()), _vector(axis.Direction()), cylinder.Radius(), length, _face_area(face)
+		location=_vector(axis.Location()),
+		axis=_vector(axis.Direction()),
+		radius=cylinder.Radius(),
+		length=length,
+		area=_face_area(face),
+		inner_wires=len(get_sub_shapes(face, TopAbs_WIRE)) - 1,
+		edges=len(get_sub_shapes(face, TopAbs_EDGE)),
 	)
 
 
@@ -122,6 +131,7 @@ def get_sheet_planes(planes: list[PlaneFace], thickness: float) -> list[PlaneFac
 
 
 def is_coaxial(first: CylinderFace, second: CylinderFace) -> bool:
+	"""True when both cylinders lie on the same axis line."""
 	if abs(_dot(first.axis, second.axis)) < 1 - PARALLEL_TOLERANCE:
 		return False
 	offset = tuple(b - a for a, b in zip(first.location, second.location, strict=True))
@@ -155,6 +165,14 @@ def get_bend_problem(bend_groups: list[list[CylinderFace]], thickness: float) ->
 			return f"long cylindrical faces with radii {radii} mm are not an inner/outer bend pair"
 		if abs(radii[1] - radii[0] - thickness) > DISTANCE_TOLERANCE_MM:
 			return f"bend radii {radii} mm do not differ by the plate thickness {thickness:.3f} mm"
+	return None
+
+
+def get_bend_cut_problem(bend_groups: list[list[CylinderFace]]) -> str | None:
+	"""Describe a hole or cut-out that crosses a bend; a plain bend face is one loop of four edges."""
+	for group in bend_groups:
+		if any(face.inner_wires or face.edges != PLAIN_BEND_FACE_EDGES for face in group):
+			return "feature crosses a bend; pierce count not reliable"
 	return None
 
 
@@ -193,7 +211,8 @@ def analyze_sheet_metal(solid: SolidFacts) -> SheetFeatures:
 	bend_groups = get_bend_groups(cylinders, thickness)
 	sheet_planes = get_sheet_planes(planes, thickness)
 	problem = (
-		get_bend_problem(bend_groups, thickness)
+		get_bend_cut_problem(bend_groups)
+		or get_bend_problem(bend_groups, thickness)
 		or get_volume_problem(solid, thickness, sheet_planes, bend_groups)
 		or get_through_cut_problem(sheet_planes)
 	)
