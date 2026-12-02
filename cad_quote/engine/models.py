@@ -84,3 +84,17 @@ class MatchResult:
 	unmatched_solids: list[int] = field(default_factory=list)
 	unmatched_parts: list[str] = field(default_factory=list)
 	by_elimination: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class SheetFeatures:
+	"""Sheet-metal inputs derived from one solid; unsupported_reason set means no price inputs."""
+
+	thickness_mm: Derived | None = None
+	bends: Derived | None = None
+	pierces: Derived | None = None
+	cut_length_mm: Derived | None = None
+	flat_area_mm2: Derived | None = None
+	blank_length_mm: Derived | None = None
+	blank_width_mm: Derived | None = None
+	unsupported_reason: str | None = None

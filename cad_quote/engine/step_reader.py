@@ -20,7 +20,8 @@ class StepReadError(ValueError):
 	"""The STEP file is missing, unreadable or holds no solids."""
 
 
-def _sub_shapes(shape: Any, kind: Any) -> list[Any]:
+def get_sub_shapes(shape: Any, kind: Any) -> list[Any]:
+	"""Every sub-shape of one topological kind, in exploration order."""
 	explorer = TopExp_Explorer(shape, kind)
 	found = []
 	while explorer.More():
@@ -31,7 +32,7 @@ def _sub_shapes(shape: Any, kind: Any) -> list[Any]:
 
 def _count_faces(shape: Any) -> tuple[int, int]:
 	surface_types = [
-		BRepAdaptor_Surface(TopoDS.Face(face)).GetType() for face in _sub_shapes(shape, TopAbs_FACE)
+		BRepAdaptor_Surface(TopoDS.Face(face)).GetType() for face in get_sub_shapes(shape, TopAbs_FACE)
 	]
 	return surface_types.count(GeomAbs_Plane), surface_types.count(GeomAbs_Cylinder)
 
@@ -70,7 +71,7 @@ def read_step(path: Path) -> list[SolidFacts]:
 	if reader.ReadFile(str(path)) != IFSelect_RetDone:
 		raise StepReadError(f"Cannot read STEP file: {path}")
 	reader.TransferRoots()
-	solids = _sub_shapes(reader.OneShape(), TopAbs_SOLID)
+	solids = get_sub_shapes(reader.OneShape(), TopAbs_SOLID)
 	if not solids:
 		raise StepReadError(f"No solids found in STEP file: {path}")
 	return [solid_facts_from_shape(solid, index) for index, solid in enumerate(solids)]
