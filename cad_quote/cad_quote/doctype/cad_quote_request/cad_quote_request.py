@@ -20,10 +20,11 @@ from cad_quote.engine.models import AssemblyAnalysis, Flag, RateCard
 from cad_quote.engine.pipeline import flag_duplicate_groups
 from cad_quote.quote_request.files import set_file_rows
 from cad_quote.quote_request.overrides import (
+	apply_part_store,
 	dump_overrides,
 	get_override_store,
 	load_overrides,
-	remove_part_override,
+	remove_stored_override,
 )
 from cad_quote.quote_request.rows import (
 	BUILDER_FLAGS,
@@ -55,9 +56,12 @@ class CADQuoteRequest(Document):
 			self.get_quantities()
 			set_file_rows(self)
 			self.validate_overrides()
+			overrides_changed = self.record_overrides()
 		except ValueError as error:
 			frappe.throw(str(error), frappe.ValidationError)
-		self.record_overrides()
+		if self.needs_reprice(overrides_changed):
+			self.set_effective_values()
+			self.set_result(get_rate_card(), raise_price_errors=True)
 
 	def validate_overrides(self):
 		for row in self.parts:
@@ -66,15 +70,20 @@ class CADQuoteRequest(Document):
 		for row in self.assemblies:
 			get_weld_override(row)
 
-	def record_overrides(self):
-		"""Keep overrides in their own store; a changed override reprices in the same save."""
+	def record_overrides(self) -> bool:
+		"""Keep overrides in their own store; returns whether a saved request's overrides changed."""
 		before = self.get_doc_before_save()
-		previous = load_overrides(before.overrides if before else None)
+		previous = load_overrides(before.overrides, before.assemblies) if before else load_overrides(None)
 		store = get_override_store(previous, self.parts, self.assemblies)
+		apply_part_store(self.parts, store["parts"])
 		self.overrides = dump_overrides(store)
-		if before and store != previous and self.parts and self.status not in ACTIVE_STATUSES:
-			self.set_effective_values()
-			self.set_result(get_rate_card(), raise_price_errors=True)
+		return bool(before) and store != previous
+
+	def needs_reprice(self, overrides_changed: bool) -> bool:
+		"""Changed overrides or quantities price the stored rows again in the same save."""
+		quantities_changed = bool(self.get_doc_before_save()) and self.has_value_changed("quantities")
+		changed = overrides_changed or quantities_changed
+		return changed and bool(self.parts) and self.status not in ACTIVE_STATUSES
 
 	def get_quantities(self) -> list[int]:
 		"""Quantity breaks to price, first one is the quoted quantity."""
@@ -148,26 +157,24 @@ class CADQuoteRequest(Document):
 
 	@frappe.whitelist(methods=["POST"])
 	def clear_stored_override(self, part_number: str, revision: str):
-		"""Forget overrides recorded for another revision of a part, with its OVERRIDE_REVISION_CHANGED flag."""
+		"""Forget overrides recorded for another revision of a part (or an assembly's weld), with its flag."""
 		self.check_permission("write")
 		try:
-			self.db_set("overrides", remove_part_override(self.overrides, part_number, revision))
+			stored = remove_stored_override(self.overrides, part_number, revision)
 		except ValueError as error:
 			frappe.throw(str(error), frappe.ValidationError)
-		stale = ("OVERRIDE_REVISION_CHANGED", part_number)
-		self.set("review_flags", [row for row in self.review_flags if (row.code, row.part_number) != stale])
+		self.db_set("overrides", stored)
+		self.set("review_flags", [row for row in self.review_flags if not is_stale_flag(row, part_number)])
 		self.save()
 
 	def rebuild(self, analyses: dict[str, AssemblyAnalysis]):
 		"""Replace assemblies, parts and flags with fresh analysis rows and re-apply recorded overrides."""
-		store = load_overrides(self.overrides)
+		store = load_overrides(self.overrides, self.assemblies)
 		for table in RESULT_TABLES:
 			self.set(table, [])
 		for drawing_number, analysis in analyses.items():
-			self.append(
-				"assemblies",
-				{**get_assembly_row(analysis), "weld_override": store["welds"].get(drawing_number)},
-			)
+			row = self.append("assemblies", get_assembly_row(analysis))
+			self.apply_weld_override(row, store["welds"].get(drawing_number))
 			for part in analysis.parts:
 				row = self.append("parts", get_part_row(analysis, part))
 				self.apply_part_overrides(row, store["parts"].get(part.part_number))
@@ -175,6 +182,20 @@ class CADQuoteRequest(Document):
 				self.append("review_flags", get_flag_row(flag, drawing_number))
 		self.set_duplicates(analyses)
 		self.set_effective_values()
+
+	def apply_weld_override(self, row, recorded: dict | None):
+		"""A recorded weld length applies only to the revision it was entered for."""
+		if not recorded:
+			return
+		if recorded["revision"] != row.revision:
+			message = (
+				f"weld override recorded for revision {recorded['revision']} not applied to revision "
+				f"{row.revision}; check the weld length and enter it again"
+			)
+			flag = Flag("OVERRIDE_REVISION_CHANGED", "warn", message)
+			self.append("review_flags", get_flag_row(flag, row.drawing_number))
+			return
+		row.weld_override = recorded["value"]
 
 	def apply_part_overrides(self, row, recorded: dict | None):
 		"""Recorded overrides apply only to the revision they were entered for."""
@@ -192,7 +213,10 @@ class CADQuoteRequest(Document):
 			row.set(f"{field}_override", recorded.get(field))
 
 	def set_duplicates(self, analyses: dict[str, AssemblyAnalysis]):
-		"""Point each later copy of identical geometry at the first part, which pays the setup."""
+		"""Point each later copy of identical geometry at the first part, which pays the setup.
+
+		Rows sharing a part number are one part: the engine charges its setup once, in its first assembly.
+		"""
 		assemblies = {row.part_number: row.assembly for row in self.parts}
 		for flag in flag_duplicate_groups(analyses):
 			self.append("review_flags", get_flag_row(flag, assemblies.get(flag.part_number)))
@@ -257,9 +281,13 @@ class CADQuoteRequest(Document):
 					for quantity, prices in tiers.items()
 				}
 			)
-		part_costs = {line.part_number: line.total for price in first.values() for line in price.parts}
+		part_costs = {
+			(assembly, line.part_number): line.total
+			for assembly, price in first.items()
+			for line in price.parts
+		}
 		for row in self.parts:
-			row.part_cost = part_costs[row.part_number]
+			row.part_cost = part_costs[(row.assembly, row.part_number)]
 		self.rate_card_snapshot = json.dumps(asdict(card), indent=1)
 
 	def set_result(self, card: RateCard, raise_price_errors: bool = False):
@@ -289,3 +317,8 @@ class CADQuoteRequest(Document):
 		if clear_rows:
 			for table in RESULT_TABLES:
 				self.set(table, [])
+
+
+def is_stale_flag(row, name: str) -> bool:
+	"""The OVERRIDE_REVISION_CHANGED flag of a part, or of an assembly's weld."""
+	return row.code == "OVERRIDE_REVISION_CHANGED" and (row.part_number or row.assembly) == name

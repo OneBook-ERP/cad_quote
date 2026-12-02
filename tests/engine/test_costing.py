@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-from cad_quote.engine.costing import cost_part, price_assembly, price_request, price_tiers
+from cad_quote.engine.costing import cost_part, price_assembly, price_request, price_tiers, round_up_price
 from cad_quote.engine.models import PartInput, RateCard
 from tests.engine.golden import ASSEMBLIES, PARTS
 
@@ -172,3 +172,11 @@ def test_price_tiers_validates_every_quantity():
 	with pytest.raises(ValueError):
 		price_tiers(_request(), CARD, [1, 2.5])
 	assert price_tiers(_request(), CARD, []) == {}
+
+
+@pytest.mark.parametrize(
+	("unit_price", "round_to", "expected"),
+	[(1.1, 0.1, 1.1), (2460.0000000000005, 5, 2460), (2460.01, 5, 2465), (2455, 5, 2455)],
+)
+def test_round_up_price_ignores_float_noise(unit_price, round_to, expected):
+	assert round_up_price(unit_price, round_to) == pytest.approx(expected)

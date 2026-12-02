@@ -41,6 +41,15 @@ class TestCustomFields(IntegrationTestCase):
 				self.assertTrue(meta.get_field(fieldname).print_hide)
 		self.assertFalse(frappe.get_meta("Quotation").get_field("cq_tier_table").print_hide)
 
+	def test_custom_fields_belong_to_the_module(self):
+		for fields in custom_fields.get_ready_custom_fields().values():
+			self.assertEqual({field["module"] for field in fields}, {"CAD Quote"})
+		for doctype, fields in custom_fields.CUSTOM_FIELDS.items():
+			for field in fields:
+				with self.subTest(doctype=doctype, fieldname=field["fieldname"]):
+					name = f"{doctype}-{field['fieldname']}"
+					self.assertEqual(frappe.db.get_value("Custom Field", name, "module"), "CAD Quote")
+
 	def test_creating_twice_changes_nothing(self):
 		custom_fields.create_cad_quote_custom_fields()
 		before = self.get_cad_quote_custom_fields()
@@ -134,13 +143,26 @@ class TestSeed(IntegrationTestCase):
 			set_value.assert_not_called()
 			log_error.assert_not_called()
 
-	def test_migrate_fills_tax_templates(self):
+	def test_migrate_runs_the_seed(self):
 		with (
-			patch.object(seed, "fill_tax_templates") as fill,
+			patch.object(seed, "execute") as execute,
 			patch.object(install, "create_cad_quote_custom_fields"),
 		):
 			install.after_migrate()
-		fill.assert_called_once_with()
+		execute.assert_called_once_with()
+
+	def test_seed_before_the_setup_wizard_skips_and_logs(self):
+		with (
+			patch.object(seed, "has_raw_material_masters", return_value=False),
+			patch.object(seed, "get_default_company", return_value=None),
+			patch.object(seed, "create_raw_material_item") as create_item,
+			patch.object(frappe, "log_error") as log_error,
+		):
+			seed.execute()
+			seed.execute()
+		create_item.assert_not_called()
+		self.assertEqual(log_error.call_count, 2)
+		self.assertIn("run migrate", log_error.call_args.args[1])
 
 	@contextmanager
 	def patch_settings(self, values: dict):

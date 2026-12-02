@@ -37,14 +37,6 @@ class TaxDecision:
 	customer_address_field: str = "customer_address"
 
 
-def get_tax_template(
-	company: str, customer: str, shipping_address: str | None = None
-) -> tuple[str | None, str]:
-	"""Template for a Quotation from company to customer, or None, with a short reason."""
-	decision = get_tax_decision(company, customer, shipping_address)
-	return decision.template, decision.reason
-
-
 def get_tax_decision(company: str, customer: str, shipping_address: str | None = None) -> TaxDecision:
 	"""Fixed template if set; else in-state or out-of-state by comparing company and customer states.
 

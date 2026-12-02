@@ -15,6 +15,7 @@ from cad_quote.setup.seed import OPERATION_WORKSTATIONS
 
 PART_OPERATIONS = (("Laser Cutting", "laser"), ("Bending", "bending"), ("Deburring", "deburr"))
 HASH_DIGITS = 6
+DOCTYPE = "CAD Quote Request"
 
 
 class RequestBoms:
@@ -153,9 +154,10 @@ def ensure_bom(request, spec: dict) -> str:
 
 
 def cancel_stale_boms(request, item_code: str, content_hash: str):
-	"""Cancel this app's active BOMs of the item with other content; BOMs made by hand stay.
+	"""Cancel this app's unused active BOMs of the item with other content; hand-made BOMs stay.
 
-	Replacing another request's BOM adds a BOM_REPLACED flag.
+	A BOM still used by another BOM, a Work Order, a Sales Order or another request stays active with a
+	BOM_KEPT flag; the new BOM becomes the default. Replacing another request's BOM adds BOM_REPLACED.
 	"""
 	filters = [
 		["item", "=", item_code],
@@ -165,16 +167,45 @@ def cancel_stale_boms(request, item_code: str, content_hash: str):
 		["cq_content_hash", "!=", content_hash],
 	]
 	for bom in frappe.get_all("BOM", filters=filters, fields=["name", "cq_request"]):
-		try:
-			frappe.get_doc("BOM", bom.name).cancel()
-		except frappe.ValidationError as error:
-			frappe.throw(
-				_("Cannot replace BOM {0} of Item {1}: {2}").format(bom.name, item_code, error),
-				frappe.ValidationError,
-			)
+		users = get_bom_users(bom.name, request.name)
+		if users:
+			message = f"kept BOM {bom.name} of {item_code} active because {', '.join(users)} use it"
+			add_flag(request, Flag("BOM_KEPT", "info", message))
+			continue
+		cancel_bom(bom.name, item_code)
 		if bom.cq_request and bom.cq_request != request.name:
 			message = f"replaced BOM {bom.name} of {item_code} built by {bom.cq_request}"
 			add_flag(request, Flag("BOM_REPLACED", "warn", message))
+
+
+def get_bom_users(bom_name: str, request_name: str) -> list[str]:
+	"""Active BOMs, open Work Orders and Sales Orders, and other requests that use the BOM."""
+	parents = frappe.get_all(
+		"BOM Item", {"bom_no": bom_name, "parenttype": "BOM", "docstatus": 1}, pluck="parent"
+	)
+	users = frappe.get_all("BOM", {"name": ["in", parents], "is_active": 1}, pluck="name") if parents else []
+	users += frappe.get_all("Work Order", {"bom_no": bom_name, "docstatus": ["<", 2]}, pluck="name")
+	users += frappe.get_all(
+		"Sales Order Item",
+		{"bom_no": bom_name, "parenttype": "Sales Order", "docstatus": ["<", 2]},
+		pluck="parent",
+	)
+	users += frappe.get_all(
+		"CAD Quote Assembly",
+		{"bom_no": bom_name, "parenttype": DOCTYPE, "parent": ["!=", request_name]},
+		pluck="parent",
+	)
+	return sorted(set(users))
+
+
+def cancel_bom(bom_name: str, item_code: str):
+	try:
+		frappe.get_doc("BOM", bom_name).cancel()
+	except frappe.ValidationError as error:
+		frappe.throw(
+			_("Cannot replace BOM {0} of Item {1}: {2}").format(bom_name, item_code, error),
+			frappe.ValidationError,
+		)
 
 
 def create_bom(request, spec: dict, content_hash: str) -> str:
@@ -217,6 +248,9 @@ def get_manual_default_bom(item_code: str) -> str | None:
 
 
 def add_flag(request, flag: Flag):
+	"""Append a builder flag once per message."""
+	if any((row.code, row.message) == (flag.code, flag.message) for row in request.review_flags):
+		return
 	request.append("review_flags", get_flag_row(flag, None))
 
 

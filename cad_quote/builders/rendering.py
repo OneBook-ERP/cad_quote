@@ -4,6 +4,9 @@ from frappe.utils import escape_html, fmt_money
 
 TIER_COLUMNS = ("Assembly", "Quantity", "Unit price (INR)")
 MAX_FLAG_TEXT = 1000
+TIER_NOTE = (
+	"Unit prices hold when all assemblies on this quotation are ordered together, because they share setup."
+)
 SEVERITY_ORDER = {"error": 0, "warn": 1, "info": 2}
 
 
@@ -15,7 +18,8 @@ def get_tier_table(assembly_rows) -> str:
 		for quantity, prices in json.loads(row.tier_prices).items():
 			cells = (row.item_code, quantity, fmt_money(prices["quoted_unit_price"], 2))
 			rows.append("<tr>" + "".join(f"<td>{escape_html(str(cell))}</td>" for cell in cells) + "</tr>")
-	return f"<table><thead><tr>{header}</tr></thead><tbody>{''.join(rows)}</tbody></table>"
+	table = f"<table><thead><tr>{header}</tr></thead><tbody>{''.join(rows)}</tbody></table>"
+	return f"{table}<p>{escape_html(TIER_NOTE)}</p>"
 
 
 def get_flag_text(flag_rows) -> str:

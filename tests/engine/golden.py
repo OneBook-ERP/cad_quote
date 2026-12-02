@@ -1,5 +1,3 @@
-"""Workbook inputs and roll-ups for the CA147 assemblies (docs/cost-audit.md)."""
-
 from dataclasses import dataclass
 
 

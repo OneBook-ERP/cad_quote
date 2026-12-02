@@ -1,6 +1,11 @@
+import hashlib
+import json
+
 import frappe
 from frappe import _
 from frappe.utils import cint
+
+from cad_quote.engine.models import Flag
 
 ASSEMBLY_ITEM_GROUP = "Products"
 PART_ITEM_GROUP = "Sub Assemblies"
@@ -40,20 +45,50 @@ def upsert_item(
 	*,
 	is_assembly: bool = False,
 	hsn_code: str | None = None,
+	customer: str | None = None,
 ) -> str:
-	"""Create the non-stock Item of a drawing revision, or refresh the CAD fields of an existing one."""
+	"""Create the non-stock Item of a drawing revision, or refresh the CAD fields of an existing one.
+
+	A known geometry is never cleared, and the first customer stays recorded.
+	"""
 	item_code = get_item_code(drawing_no, revision)
-	values = {
-		"cq_drawing_no": drawing_no.strip(),
-		"cq_revision": revision.strip(),
-		"cq_geometry_hash": fingerprint,
-		"cq_thickness": thickness,
-	}
+	values = {"cq_drawing_no": drawing_no.strip(), "cq_revision": revision.strip(), "cq_thickness": thickness}
+	if fingerprint:
+		values["cq_geometry_hash"] = fingerprint
+	existing_customer = frappe.db.get_value("Item", item_code, "cq_customer")
+	if customer and not existing_customer:
+		values["cq_customer"] = customer
 	if frappe.db.exists("Item", item_code):
 		update_item(item_code, values, hsn_code)
 	else:
 		create_item(item_code, description, values, is_assembly, hsn_code)
 	return item_code
+
+
+def get_assembly_fingerprint(part_rows) -> str:
+	"""Geometry of an assembly: hash of its sorted (part number, revision, part geometry) tuples."""
+	children = sorted((row.part_number, row.revision, row.geometry_hash or "") for row in part_rows)
+	return hashlib.sha256(json.dumps(children).encode()).hexdigest()
+
+
+def get_identity_flag(item_code: str, fingerprint: str | None, customer: str) -> Flag | None:
+	"""Error when an existing Item of this drawing revision has other geometry; warn when another customer's."""
+	existing = frappe.db.get_value("Item", item_code, ["cq_geometry_hash", "cq_customer"], as_dict=True)
+	if not existing:
+		return None
+	if existing.cq_geometry_hash and fingerprint and existing.cq_geometry_hash != fingerprint:
+		message = (
+			f"Item {item_code} already exists with different geometry for the same drawing and revision; "
+			"ask the customer for a new revision or review the Item"
+		)
+		return Flag("ITEM_GEOMETRY_CHANGED", "error", message)
+	if existing.cq_customer and existing.cq_customer != customer:
+		message = (
+			f"Item {item_code} was first built for {existing.cq_customer}; its name and description are "
+			"kept and the Quotation line uses this request's description"
+		)
+		return Flag("ITEM_SHARED_ACROSS_CUSTOMERS", "warn", message)
+	return None
 
 
 def create_item(item_code: str, description: str, values: dict, is_assembly: bool, hsn_code: str | None):

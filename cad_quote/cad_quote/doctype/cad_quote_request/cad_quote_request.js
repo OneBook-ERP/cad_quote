@@ -235,23 +235,28 @@ function confirm_create_quotation(frm) {
 	});
 }
 
+function get_recorded_overrides(frm) {
+	const store = parse_json(frm.doc.overrides) || {};
+	return { ...(store.welds || {}), ...(store.parts || {}) };
+}
+
 function get_stale_override_parts(frm) {
 	const flagged = (frm.doc.review_flags || [])
-		.filter((row) => row.code === "OVERRIDE_REVISION_CHANGED" && row.part_number)
-		.map((row) => row.part_number);
-	const recorded = (parse_json(frm.doc.overrides) || {}).parts || {};
-	return [...new Set(flagged)].filter((part_number) => recorded[part_number]);
+		.filter((row) => row.code === "OVERRIDE_REVISION_CHANGED")
+		.map((row) => row.part_number || row.assembly);
+	const recorded = get_recorded_overrides(frm);
+	return [...new Set(flagged)].filter((name) => name && recorded[name]);
 }
 
 function prompt_clear_override(frm) {
-	const recorded = (parse_json(frm.doc.overrides) || {}).parts || {};
+	const recorded = get_recorded_overrides(frm);
 	const field = {
 		fieldname: "part_number",
 		fieldtype: "Select",
-		label: __("Part"),
+		label: __("Part or assembly"),
 		options: get_stale_override_parts(frm),
 		reqd: 1,
-		description: __("Forgets the overrides recorded for the part's earlier revision."),
+		description: __("Forgets the overrides recorded for its earlier revision."),
 	};
 	frappe.prompt(
 		field,

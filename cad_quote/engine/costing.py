@@ -1,5 +1,3 @@
-"""Workbook costing: part cost, assembly price chain, quantity tiers."""
-
 import math
 from collections.abc import Callable, Sequence
 
@@ -9,6 +7,7 @@ AssemblyRequest = dict[str, tuple[list[PartInput], float]]
 
 
 SCRAP_TOLERANCE_KG = 1e-9
+QUOTIENT_DIGITS = 6
 
 
 def _require_quantity(quantity: int) -> None:
@@ -83,11 +82,16 @@ def price_assembly(
 	weld = weld_length_mm * card.weld_rate_per_mm
 	factory_cost = child_total + weld + card.pickling_charge
 	packing, overhead, profit, unit_price = apply_markup(factory_cost, card)
-	quoted = math.ceil(unit_price / card.round_to) * card.round_to
+	quoted = round_up_price(unit_price, card.round_to)
 	return AssemblyPrice(
 		assembly, quantity, lines, child_total, weld, card.pickling_charge,
 		factory_cost, packing, overhead, profit, unit_price, quoted,
 	)
+
+
+def round_up_price(unit_price: float, round_to: float) -> float:
+	"""Next multiple of round_to; float noise in the quotient does not add a step."""
+	return math.ceil(round(unit_price / round_to, QUOTIENT_DIGITS)) * round_to
 
 
 def price_request(assemblies: AssemblyRequest, card: RateCard, quantity: int = 1) -> dict[str, AssemblyPrice]:

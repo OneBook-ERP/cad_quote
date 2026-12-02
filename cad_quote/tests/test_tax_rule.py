@@ -11,10 +11,10 @@ TEMPLATE = "Sales Taxes and Charges Template"
 
 
 class TestTaxRule(TaxTestCase):
-	"""get_tax_template: which addresses are compared, how states compare, and when it refuses."""
+	"""get_tax_decision: which addresses are compared, how states compare, and when it refuses."""
 
 	def get_template(self):
-		return taxes.get_tax_template(self.company, self.customer)
+		return get_template_and_reason(self.company, self.customer)
 
 	def test_state_compare_ignores_case_and_whitespace(self):
 		self.patch_company_state("Tamil Nadu")
@@ -77,9 +77,9 @@ class TestTaxRule(TaxTestCase):
 		self.patch_company_state("Tamil Nadu")
 		self.make_customer_address("Tamil Nadu")
 		shipping = self.make_customer_address("Karnataka", address_type="Shipping", is_shipping_address=1)
-		self.assertEqual(taxes.get_tax_template(self.company, self.customer, shipping)[0], IN_STATE)
+		self.assertEqual(get_template_and_reason(self.company, self.customer, shipping)[0], IN_STATE)
 		self.patch_basis("Shipping Address")
-		self.assertEqual(taxes.get_tax_template(self.company, self.customer, shipping)[0], OUT_STATE)
+		self.assertEqual(get_template_and_reason(self.company, self.customer, shipping)[0], OUT_STATE)
 
 	def test_missing_branch_template_names_the_setting(self):
 		self.patch_tax_template(None, in_state=IN_STATE, out_of_state=None)
@@ -97,7 +97,7 @@ class TestTaxRule(TaxTestCase):
 		template, reason = self.get_template()
 		self.assertIsNone(template)
 		self.assertIn(f"{IN_STATE} is disabled or not a template of {self.company}", reason)
-		self.assertEqual(taxes.get_tax_template("CQTEST other company", self.customer)[0], None)
+		self.assertEqual(get_template_and_reason("CQTEST other company", self.customer)[0], None)
 
 	def test_company_address_lookup_reads_own_enabled_addresses(self):
 		address = frappe._dict(name=COMPANY_ADDRESS, state="Tamil Nadu")
@@ -124,3 +124,8 @@ class TestTaxRule(TaxTestCase):
 		frappe.db.set_value("Address", primary, "disabled", 1)
 		found = addresses.get_company_address(self.company)
 		self.assertEqual((found.name, found.gst_state), (other, "Karnataka"))
+
+
+def get_template_and_reason(company: str, customer: str, shipping_address: str | None = None) -> tuple:
+	decision = taxes.get_tax_decision(company, customer, shipping_address)
+	return decision.template, decision.reason

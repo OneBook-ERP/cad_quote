@@ -23,6 +23,7 @@ class TestQuotationRefresh(QuotationTestCase):
 	def test_tier_table_field_lists_every_quantity_and_prints(self):
 		quotation, request = self.quote(self.run_test_request())
 		self.assertFalse(quotation.terms)
+		self.assertIn("ordered together", quotation.cq_tier_table)
 		for row in request.assemblies:
 			self.assertIn(escape_html(row.item_code), quotation.cq_tier_table)
 		for quantity in request.get_quantities():

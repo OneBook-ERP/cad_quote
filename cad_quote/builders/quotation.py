@@ -4,7 +4,7 @@ from frappe import _
 from frappe.contacts.doctype.address.address import get_address_display
 from frappe.utils import add_days, cint, getdate, today
 
-from cad_quote.builders.build import build_items_and_boms, validate_buildable
+from cad_quote.builders.build import build_items_and_boms, validate_buildable, validate_current_prices
 from cad_quote.builders.drafts import find_draft_quotation
 from cad_quote.builders.rendering import get_flag_text, get_tier_table
 from cad_quote.builders.revisions import get_previous_revision_flag
@@ -15,6 +15,7 @@ from cad_quote.quote_request.rows import QUOTATION_FLAGS, get_flag_row
 DOCTYPE = "CAD Quote Request"
 FALLBACK_PRICE_LIST = "Standard Selling"
 UOM = "Nos"
+ITEM_NAME_LENGTH = 140
 REQUIRED_PERMISSIONS = (
 	("Quotation", "create"),
 	("Quotation", "write"),
@@ -90,6 +91,7 @@ def validate_quotable(request):
 			_("Build Items and price every assembly before quoting: {0}").format(", ".join(unbuilt)),
 			frappe.ValidationError,
 		)
+	validate_current_prices(request)
 
 
 def add_previous_revision_flags(request, quotation_name: str | None):
@@ -157,6 +159,8 @@ def set_quotation_items(quotation, request):
 		line.update(
 			{
 				"item_code": row.item_code,
+				"item_name": (row.description or row.item_code)[:ITEM_NAME_LENGTH],
+				"description": row.description or row.item_code,
 				"qty": quantity,
 				"uom": UOM,
 				"conversion_factor": 1,

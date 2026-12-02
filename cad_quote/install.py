@@ -8,5 +8,6 @@ def after_install():
 
 
 def after_migrate():
+	"""Seed again, so a site installed before its setup wizard gets the sheet Items on a later migrate."""
 	create_cad_quote_custom_fields()
-	seed.fill_tax_templates()
+	seed.execute()

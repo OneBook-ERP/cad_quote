@@ -1,9 +1,14 @@
+from dataclasses import replace
+
 import frappe
 from frappe import _
 
 from cad_quote.builders.boms import cancel_stale_assembly_boms, get_missing_sheet_items, upsert_bom
 from cad_quote.builders.items import (
+	get_assembly_fingerprint,
 	get_default_hsn_code,
+	get_identity_flag,
+	get_item_code,
 	get_item_group,
 	get_item_group_hsn_code,
 	is_hsn_required,
@@ -16,6 +21,7 @@ from cad_quote.quote_request.rows import (
 	get_error_flag_summary,
 	get_flag_row,
 	get_part_input,
+	get_stale_price_assemblies,
 )
 
 DOCTYPE = "CAD Quote Request"
@@ -32,6 +38,7 @@ def build_items_and_boms(request) -> dict[str, str]:
 	request.set("review_flags", [row for row in request.review_flags if row.code not in BUILDER_FLAGS])
 	validate_buildable(request)
 	check_sheet_items(request)
+	check_item_identity(request)
 	item_codes = upsert_items(request, get_hsn_code(request))
 	for item_code in sorted(set(item_codes.values())):
 		frappe.db.get_value("Item", item_code, "name", for_update=True)
@@ -60,6 +67,19 @@ def validate_buildable(request):
 			_("Price every assembly before building Items and BOMs: {0}").format(", ".join(unpriced)),
 			frappe.ValidationError,
 		)
+	validate_current_prices(request)
+
+
+def validate_current_prices(request):
+	"""Stored prices must be for the request's quantities, or the Quotation would pair new qty with old rates."""
+	stale = get_stale_price_assemblies(request.assemblies, request.get_quantities())
+	if stale:
+		frappe.throw(
+			_("Prices of {0} are not for the quantities {1}; click Reprice first.").format(
+				", ".join(stale), request.quantities
+			),
+			frappe.ValidationError,
+		)
 
 
 def check_sheet_items(request):
@@ -80,6 +100,41 @@ def check_sheet_items(request):
 		),
 		frappe.ValidationError,
 	)
+
+
+def check_item_identity(request):
+	"""Flag existing Items of another customer; refuse, without overwriting, those with other geometry."""
+	seen, errors = set(), []
+	for drawing_no, revision, fingerprint, part_number, assembly in get_item_identities(request):
+		item_code = get_item_code(drawing_no, revision)
+		flag = None if item_code in seen else get_identity_flag(item_code, fingerprint, request.customer)
+		seen.add(item_code)
+		if flag:
+			request.append("review_flags", get_flag_row(replace(flag, part_number=part_number), assembly))
+			errors += [f"{flag.code}: {flag.message}"] if flag.severity == "error" else []
+	if not errors:
+		return
+	request.save()
+	commit_outside_tests()
+	frappe.throw("<br>".join(errors), frappe.ValidationError)
+
+
+def get_item_identities(request) -> list[tuple]:
+	"""(drawing, revision, geometry fingerprint, part number, assembly) of every part and assembly Item."""
+	identities = [
+		(row.part_number, row.revision, row.geometry_hash or None, row.part_number, row.assembly)
+		for row in request.parts
+	]
+	for row in request.assemblies:
+		parts = get_assembly_parts(request, row)
+		identities.append(
+			(row.drawing_number, row.revision, get_assembly_fingerprint(parts), None, row.drawing_number)
+		)
+	return identities
+
+
+def get_assembly_parts(request, assembly_row) -> list:
+	return [part for part in request.parts if part.assembly == assembly_row.drawing_number]
 
 
 def get_hsn_code(request) -> str | None:
@@ -111,11 +166,19 @@ def upsert_items(request, hsn_code: str | None) -> dict[str, str]:
 			row.geometry_hash or None,
 			get_part_input(row).thickness_mm,
 			hsn_code=hsn_code,
+			customer=request.customer,
 		)
 		item_codes[row.part_number] = row.item_code
 	for row in request.assemblies:
 		row.item_code = upsert_item(
-			row.drawing_number, row.revision, row.description, None, None, is_assembly=True, hsn_code=hsn_code
+			row.drawing_number,
+			row.revision,
+			row.description,
+			get_assembly_fingerprint(get_assembly_parts(request, row)),
+			None,
+			is_assembly=True,
+			hsn_code=hsn_code,
+			customer=request.customer,
 		)
 		item_codes[row.drawing_number] = row.item_code
 	return item_codes

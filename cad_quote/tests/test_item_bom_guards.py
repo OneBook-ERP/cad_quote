@@ -64,15 +64,20 @@ class TestItemBomGuards(ItemBomTestCase):
 		build_items_and_boms(request)
 		self.assertEqual(len(get_test_items()), 9)
 
-	def test_blocked_cancel_names_bom_and_item(self):
+	def test_part_bom_used_by_another_bom_is_kept(self):
 		request, _ = self.build()
 		part = request.parts[0]
 		part_bom = get_default_bom(part.item_code).name
-		make_manual_parent_bom(part.item_code, part_bom)
+		parent_bom = make_manual_parent_bom(part.item_code, part_bom)
 		part.bends_override = str(part.bends + 1)
 		request.save()
-		with self.assertRaisesRegex(frappe.ValidationError, f"{part_bom}.*{part.item_code}"):
-			build_items_and_boms(request)
+		request = self.build_again(request)
+		self.assertEqual(frappe.db.get_value("BOM", part_bom, ["docstatus", "is_active"]), (1, 1))
+		self.assertNotEqual(get_default_bom(part.item_code).name, part_bom)
+		kept = [row.message for row in request.review_flags if row.code == "BOM_KEPT"]
+		self.assertEqual(len(kept), 1)
+		self.assertIn(part_bom, kept[0])
+		self.assertIn(parent_bom, kept[0])
 
 	def test_blank_hsn_code_flags_once(self):
 		self.patch_hsn("", is_required=False)
@@ -112,7 +117,7 @@ class TestItemBomGuards(ItemBomTestCase):
 			self.assertEqual(settings.default_hsn_code, HSN_CODE)
 
 
-def make_manual_parent_bom(item_code: str, bom_no: str):
+def make_manual_parent_bom(item_code: str, bom_no: str) -> str:
 	"""A hand-made BOM of a CQTEST- parent Item that uses the given part BOM."""
 	parent = frappe.get_doc(
 		{
@@ -137,3 +142,4 @@ def make_manual_parent_bom(item_code: str, bom_no: str):
 		}
 	).insert()
 	bom.submit()
+	return bom.name

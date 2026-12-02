@@ -1,6 +1,7 @@
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
+MODULE = "CAD Quote"
 CUSTOM_FIELDS = {
 	"Item": [
 		{
@@ -37,6 +38,15 @@ CUSTOM_FIELDS = {
 			"fieldtype": "Float",
 			"label": "Thickness (mm)",
 			"insert_after": "cq_geometry_hash",
+		},
+		{
+			"fieldname": "cq_customer",
+			"fieldtype": "Link",
+			"label": "First Customer",
+			"options": "Customer",
+			"insert_after": "cq_thickness",
+			"read_only": 1,
+			"no_copy": 1,
 		},
 	],
 	"BOM": [
@@ -98,8 +108,9 @@ def create_cad_quote_custom_fields():
 
 
 def get_ready_custom_fields() -> dict[str, list[dict]]:
+	"""Fields owned by the CAD Quote module, so uninstalling the app removes them."""
 	return {
-		doctype: [field for field in custom_fields if is_link_target_ready(field)]
+		doctype: [{**field, "module": MODULE} for field in custom_fields if is_link_target_ready(field)]
 		for doctype, custom_fields in CUSTOM_FIELDS.items()
 	}
 

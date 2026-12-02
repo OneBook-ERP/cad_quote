@@ -13,9 +13,19 @@ PART_INPUTS = {
 	"bends": "bends",
 }
 INTEGER_INPUTS = ("pierces", "bends")
+PRICE_TOLERANCE = 0.005
 # Flags the Item/BOM and Quotation builders own: cleared on every build and before every pricing run.
 QUOTATION_FLAGS = ("NO_TAX_TEMPLATE", "TAX_TEMPLATE_UNDETERMINED", "PREVIOUS_REVISION_QUOTED")
-BUILDER_FLAGS = ("HSN_MISSING", "SHEET_ITEM_MISSING", "BOM_NOT_DEFAULT", "BOM_REPLACED", *QUOTATION_FLAGS)
+BUILDER_FLAGS = (
+	"HSN_MISSING",
+	"SHEET_ITEM_MISSING",
+	"BOM_NOT_DEFAULT",
+	"BOM_REPLACED",
+	"BOM_KEPT",
+	"ITEM_GEOMETRY_CHANGED",
+	"ITEM_SHARED_ACROSS_CUSTOMERS",
+	*QUOTATION_FLAGS,
+)
 
 
 def parse_override(value, label: str, is_integer: bool = False) -> float | int | None:
@@ -122,3 +132,19 @@ def get_error_flag_summary(flags) -> str:
 
 def get_engine_confidence(row) -> dict:
 	return json.loads(row.engine_confidence or "{}")
+
+
+def get_stale_price_assemblies(assembly_rows, quantities: list[int]) -> list[str]:
+	"""Assemblies whose tier prices are not for these quantities or whose quoted price is not the first tier."""
+	expected = {str(quantity) for quantity in quantities}
+	stale = []
+	for row in assembly_rows:
+		tiers = json.loads(row.tier_prices or "{}")
+		first = (tiers.get(str(quantities[0])) or {}).get("quoted_unit_price")
+		if (
+			set(tiers) != expected
+			or first is None
+			or abs(first - (row.quoted_unit_price or 0)) > PRICE_TOLERANCE
+		):
+			stale.append(row.drawing_number)
+	return stale

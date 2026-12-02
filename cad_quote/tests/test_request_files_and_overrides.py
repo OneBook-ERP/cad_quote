@@ -139,6 +139,46 @@ class TestRequestOverrides(RequestTestCase):
 		self.assertEqual([flag.part_number for flag in flags], [part_number])
 		self.assertEqual(json.loads(request.overrides)["parts"][part_number]["revision"], "Z")
 
+	def test_weld_override_for_another_revision_is_kept_but_not_applied(self):
+		request, drawing_number = self.run_with_weld_override("500")
+		self.set_stored_weld(request, drawing_number, {"revision": "Z", "value": "500"})
+		jobs.run_request(request.name)
+		request.reload()
+		row = next(row for row in request.assemblies if row.drawing_number == drawing_number)
+		self.assertFalse(row.weld_override)
+		self.assertEqual(row.weld_length_mm, row.weld_estimated_length)
+		codes = [
+			(flag.code, flag.part_number) for flag in request.review_flags if flag.assembly == drawing_number
+		]
+		self.assertIn(("OVERRIDE_REVISION_CHANGED", None), codes)
+		self.assertIn(("WELD_ESTIMATED", None), codes)
+		self.assertEqual(json.loads(request.overrides)["welds"][drawing_number]["revision"], "Z")
+		request.clear_stored_override(drawing_number, "Z")
+		request.reload()
+		self.assertNotIn(drawing_number, json.loads(request.overrides)["welds"])
+		self.assertNotIn("OVERRIDE_REVISION_CHANGED", [flag.code for flag in request.review_flags])
+
+	def test_legacy_weld_override_belongs_to_the_current_revision(self):
+		request, drawing_number = self.run_with_weld_override("500")
+		self.set_stored_weld(request, drawing_number, "500")
+		jobs.run_request(request.name)
+		request.reload()
+		row = next(row for row in request.assemblies if row.drawing_number == drawing_number)
+		self.assertEqual((row.weld_override, row.weld_length_mm), ("500", 500))
+		stored = json.loads(request.overrides)["welds"][drawing_number]
+		self.assertEqual(stored, {"revision": row.revision, "value": "500"})
+
+	def run_with_weld_override(self, value: str):
+		request = self.run_ca147()
+		request.assemblies[1].weld_override = value
+		request.save()
+		return request, request.assemblies[1].drawing_number
+
+	def set_stored_weld(self, request, drawing_number: str, stored):
+		store = json.loads(request.overrides)
+		store["welds"][drawing_number] = stored
+		request.db_set("overrides", json.dumps(store))
+
 	def test_saving_an_override_reprices(self):
 		request = self.run_ca147()
 		card = get_rate_card()

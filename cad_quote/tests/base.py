@@ -1,15 +1,7 @@
-"""Shared test guards for Frappe-layer tests.
-
-Rule for every test module inside a DocType folder: set
-`IGNORE_TEST_RECORD_DEPENDENCIES = ERPNEXT_LINK_DEPENDENCIES`. IntegrationTestCase otherwise
-builds test records for each linked DocType, and ERPNext's records bootstrap and commit `_Test`
-masters (companies, fiscal years, System Settings precision) into the site. Frappe reads that
-name from the DocType's own test module only, so it cannot live on a base class. Tests create
-their own records with a `CQ-TEST` prefix and remove them.
-"""
-
 import frappe
 
+# Set as IGNORE_TEST_RECORD_DEPENDENCIES in every DocType-folder test module; otherwise ERPNext
+# commits `_Test` companies, fiscal years and precision settings into the site.
 ERPNEXT_LINK_DEPENDENCIES = (
 	"BOM",
 	"Company",

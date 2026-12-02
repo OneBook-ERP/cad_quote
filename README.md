@@ -17,14 +17,14 @@ pilot -b <bench> install-app <site> cad_quote
 pilot -b <bench> frappe --site <site> migrate
 ```
 
-Install and migrate create the custom fields and seed data (raw-material sheet Items, Workstations, Operations). Both steps are idempotent. Parsing runs as a background job on the `long` queue, so the bench workers must be running (`pilot -b <bench> start`).
+Install and migrate create the custom fields and seed data (raw-material sheet Items, Workstations, Operations). Both steps are idempotent. Before the setup wizard has run, the sheet Items are skipped with an Error Log; the next migrate creates them. The custom fields belong to the CAD Quote module, so uninstalling the app removes them. Parsing runs as a background job on the `long` queue, so the bench workers must be running (`pilot -b <bench> start`).
 
 ### Settings to fill before first use
 
 Open **CAD Quote Settings** and check the rate card: material, scrap, laser, pierce, bend, deburr, setup, weld, pickling, packing, overhead and profit. These fields are owner decisions:
 
 - **Default HSN Code**: the HSN/SAC code put on the generated Items. On sites whose GST Settings validate HSN codes, the Item/BOM build is refused until this is set, or until the assembly Item Group has one.
-- **Tax templates** for the draft Quotation (`cad_quote/builders/taxes.py` `get_tax_template`; address lookups in `addresses.py`):
+- **Tax templates** for the draft Quotation (`cad_quote/builders/taxes.py` `get_tax_decision`; address lookups in `addresses.py`):
   - **In-state Tax Template** (CGST + SGST) and **Out-of-state Tax Template** (IGST). Migrate fills each blank one with the default company's (Global Defaults) single enabled template of tax category In-State / Out-State titled `Output GST In-state…` / `Output GST Out-state…`. It never overwrites a value, skips silently without a default company or without those tax categories, and logs one Error Log when none or several templates match.
   - The location rule compares the company's primary address (an Address marked *Your Company Address*) with the customer address chosen by Accounts Settings → *Determine Address Tax Category From*, as India Compliance does for the place of supply:
     - Billing Address: the customer's primary address (`customer_primary_address`, which may be a Shipping-type address and still wins), else its first billing address. It is written to the Quotation's Customer Address.
@@ -55,10 +55,11 @@ Rate changes apply to new runs and to **Reprice**. Each request keeps the rates 
    - Saving an override reprices immediately.
    - Weld length is an estimate until you enter a **Weld Override** on the assembly.
 5. **Reprice** prices again with the current CAD Quote Settings, without re-reading the files.
-6. **Create Quotation** (after a confirm dialog) builds the Items and BOMs and creates or refreshes the draft Quotation:
+6. **Create Quotation** (after a confirm dialog) builds the Items and BOMs and creates or refreshes the draft Quotation. It needs Quotation create/write, Item create/write and BOM create/submit/cancel permission (System Manager, or Sales User together with Manufacturing User/Item Manager roles):
    - Quotation lines generated from this request are refreshed.
    - Lines you added yourself are kept.
    - The Quotation is never submitted or sent.
+   - Line rates share setup across the request's assemblies, so they hold only when all of them are ordered together; the tier table says so.
 7. **Open Quotation** and continue in ERPNext as usual.
 
 A few cases behave differently:
@@ -66,7 +67,11 @@ A few cases behave differently:
 - **Error flags** block pricing and quoting. Fix the files and Generate again; Reprice cannot clear error flags.
 - **A stuck request.** A request left in Queued or Processing for 15 minutes shows **Generate Again**.
 - **Printing.** The Quantity Breaks table prints with the Standard print format. ERPNext's fixed formats such as Quotation Classic do not show custom fields, so pick Standard (or add the field to your own format). Review flags and the request link never print.
-- **Overrides from an earlier revision.** These are not applied to a new revision of the part; the request raises `OVERRIDE_REVISION_CHANGED` instead. Remove them with **Actions → Clear Old Override**.
+- **Overrides from an earlier revision.** Part and weld overrides are not applied to a new revision; the request raises `OVERRIDE_REVISION_CHANGED` instead. Remove them with **Actions → Clear Old Override**.
+- **Changing Quantities** on a priced request reprices it on save. Create Quotation refuses prices that are not for the current quantities.
+- **A part in two assemblies.** An override typed on any row of a part number applies to all its rows; clear it on every row to remove it. Two different values are refused.
+- **Items are shared by drawing and revision.** An existing Item with other geometry stops the build with `ITEM_GEOMETRY_CHANGED`. An Item first built for another customer keeps its name; the Quotation line uses this request's description.
+- **BOMs still in use stay active.** A BOM used by another BOM, a Work Order, a Sales Order or another request is kept (`BOM_KEPT`) and the new BOM becomes the default. Only unused BOMs made by CAD Quote are cancelled.
 
 ### Review flags
 
@@ -94,6 +99,9 @@ A few cases behave differently:
 | `SHEET_ITEM_MISSING` | warn | builder | No raw-material sheet Item exists for a part thickness. |
 | `BOM_NOT_DEFAULT` | warn | builder | An Item keeps its hand-made default BOM, so the generated BOM is not the default. |
 | `BOM_REPLACED` | warn | builder | A BOM built by another request was replaced. |
+| `BOM_KEPT` | info | builder | A changed BOM is still used elsewhere, so it stays active and the new BOM becomes the default. |
+| `ITEM_GEOMETRY_CHANGED` | error | builder | An Item of the same drawing and revision exists with other geometry; ask for a new revision or review the Item. |
+| `ITEM_SHARED_ACROSS_CUSTOMERS` | warn | builder | The Item was first built for another customer; its name is kept and the line uses this request's description. |
 | `NO_TAX_TEMPLATE` | warn | builder | No tax template is configured in Settings at all, so the Quotation taxes were not set. |
 | `TAX_TEMPLATE_UNDETERMINED` | warn | builder | The location rule could not choose a template (missing address or GST State, export/SEZ customer, missing or unusable template); the message says which. No taxes were added by CAD Quote. |
 | `PREVIOUS_REVISION_QUOTED` | info | builder | Another revision of the drawing was quoted before. Shows that rate and the change. |
@@ -157,6 +165,10 @@ Test hygiene rules:
 - Tests never save System Settings, Stock Settings, Fiscal Years or the real CAD Quote Settings; they patch them instead.
 - Tests that depend on site data, such as the company address, patch the lookup so they do not change with the site.
 - The fingerprint test checks that the dev site keeps its Fiscal Year and Company counts and precision settings after a run. That protects the dev site, but it does not make a production site safe to test on.
+
+### Customer data
+
+`tests/fixtures/ca147` holds a customer's original drawings and costing workbook. Do not push this repository to a public remote.
 
 ### License
 
