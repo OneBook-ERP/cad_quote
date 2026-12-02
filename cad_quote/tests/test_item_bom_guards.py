@@ -3,6 +3,7 @@ from unittest.mock import patch
 import erpnext
 import frappe
 
+from cad_quote.builders.boms import is_operations_enabled
 from cad_quote.builders.build import build_items_and_boms
 from cad_quote.tests.base import ERPNEXT_LINK_DEPENDENCIES
 from cad_quote.tests.item_bom_case import (
@@ -43,6 +44,22 @@ class TestItemBomGuards(ItemBomTestCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "Price every assembly"):
 			build_items_and_boms(request)
 		self.assertEqual(get_test_items(), [])
+
+	def test_disabled_operations_setting_blocks_the_build(self):
+		request = self.run_test_request()
+		with patch(f"{BUILD}.is_operations_enabled", return_value=False):
+			with self.assertRaisesRegex(frappe.ValidationError, "Enable Operations & Job Cards"):
+				build_items_and_boms(request)
+		self.assertEqual(get_test_items(), [])
+
+	def test_operations_setting_is_read_only_where_erpnext_has_it(self):
+		meta = frappe.get_meta("Manufacturing Settings")
+		with patch.object(meta, "has_field", return_value=False):
+			self.assertTrue(is_operations_enabled())
+		with patch.object(meta, "has_field", return_value=True):
+			for value, expected in ((0, False), (1, True)):
+				with patch.object(frappe, "get_single_value", return_value=value):
+					self.assertEqual(is_operations_enabled(), expected)
 
 	def test_missing_sheet_item_is_refused_until_corrected(self):
 		request = self.run_test_request()

@@ -34,7 +34,10 @@ TAX_TEMPLATE_DEFAULTS = {
 
 
 def execute():
-	"""Create the workstations, operations and raw-material items quoting relies on; skips existing ones."""
+	"""Create the workstations, operations and raw-material items quoting relies on; skips existing ones.
+
+	BOMs using these operations also need Manufacturing Settings → Enable Operations & Job Cards, left to the owner.
+	"""
 	create_operating_component()
 	for workstation, hour_rate in WORKSTATION_HOUR_RATES.items():
 		create_workstation(workstation, hour_rate)

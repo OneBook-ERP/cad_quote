@@ -13,6 +13,8 @@ from cad_quote.engine.models import Flag, RateCard
 from cad_quote.quote_request.rows import get_flag_row, get_part_input
 from cad_quote.setup.seed import OPERATION_WORKSTATIONS
 
+OPERATIONS_SETTING = "enable_operations_and_job_cards"
+
 PART_OPERATIONS = (("Laser Cutting", "laser"), ("Bending", "bending"), ("Deburring", "deburr"))
 HASH_DIGITS = 6
 DOCTYPE = "CAD Quote Request"
@@ -104,6 +106,13 @@ def cancel_stale_assembly_boms(request):
 		part_specs = [boms.get_part_spec(part) for part in boms.get_part_rows(row)]
 		spec = boms.get_assembly_spec(row, part_specs)
 		cancel_stale_boms(request, spec["item"], get_content_hash(spec))
+
+
+def is_operations_enabled() -> bool:
+	"""ERPNext versions without the Manufacturing Settings switch always allow BOM operations."""
+	if not frappe.get_meta("Manufacturing Settings").has_field(OPERATIONS_SETTING):
+		return True
+	return bool(frappe.get_single_value("Manufacturing Settings", OPERATIONS_SETTING))
 
 
 def get_missing_sheet_items(request) -> dict[str, str]:

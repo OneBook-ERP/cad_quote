@@ -39,6 +39,7 @@ Fabricators quote from engineering files. Someone opens the drawing, reads the b
 - Frappe and ERPNext v16, Python 3.14.
 - [India Compliance](https://github.com/resilient-tech/india-compliance) for GST handling (the app works without it, but tax selection then compares plain states).
 - Bench workers running, because parsing runs on the `long` queue.
+- Manufacturing Settings → **Enable Operations & Job Cards** turned on (ERPNext versions that have this setting), because the generated BOMs have operations. CAD Quote never changes it; Create Quotation refuses with "Enable 'Enable Operations & Job Cards' in Manufacturing Settings" until it is on.
 
 ## Status
 
@@ -58,7 +59,7 @@ bench --site <site> migrate
 
 In a pilot-managed bench use `pilot -b <bench> install-app <site> cad_quote` instead.
 
-Install and migrate create the custom fields and seed data (raw-material sheet Items, Workstations, Operations). Both steps are idempotent. Before the setup wizard has run, the sheet Items are skipped with an Error Log; the next migrate creates them. The custom fields belong to the CAD Quote module, so uninstalling the app removes them. Parsing runs as a background job on the `long` queue, so the bench workers must be running (`pilot -b <bench> start`).
+Install and migrate create the custom fields and seed data (raw-material sheet Items, Workstations, Operations). Both steps are idempotent. They never turn on Manufacturing Settings → Enable Operations & Job Cards; do that yourself (see Requirements). Before the setup wizard has run, the sheet Items are skipped with an Error Log; the next migrate creates them. The custom fields belong to the CAD Quote module, so uninstalling the app removes them. Parsing runs as a background job on the `long` queue, so the bench workers must be running (`pilot -b <bench> start`).
 
 ### Settings to fill before first use
 

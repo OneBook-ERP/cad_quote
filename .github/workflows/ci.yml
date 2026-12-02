@@ -93,6 +93,11 @@ jobs:
           bench --site test_site execute frappe.desk.page.setup_wizard.setup_wizard.setup_complete \
             --kwargs "{\"args\": {\"currency\": \"INR\", \"country\": \"India\", \"timezone\": \"Asia/Kolkata\", \"language\": \"English\", \"full_name\": \"CI User\", \"email\": \"ci@example.com\", \"password\": \"admin\", \"company_name\": \"Farazon\", \"company_abbr\": \"FZN\", \"industry\": \"Manufacturing\", \"chart_of_accounts\": \"Standard\", \"fy_start_date\": \"$YEAR-04-01\", \"fy_end_date\": \"$((YEAR + 1))-03-31\", \"default_gst_rate\": \"18.0\", \"enable_audit_trail\": 0}}"
           bench --site test_site migrate
+      - name: Enable BOM operations (Manufacturing Settings)
+        working-directory: /home/runner/frappe-bench
+        run: |
+          bench --site test_site execute frappe.db.set_single_value \
+            --args "['Manufacturing Settings', 'enable_operations_and_job_cards', 1]"
       - name: Run tests
         working-directory: /home/runner/frappe-bench
         env:

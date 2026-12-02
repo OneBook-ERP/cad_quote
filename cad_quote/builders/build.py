@@ -3,7 +3,12 @@ from dataclasses import replace
 import frappe
 from frappe import _
 
-from cad_quote.builders.boms import cancel_stale_assembly_boms, get_missing_sheet_items, upsert_bom
+from cad_quote.builders.boms import (
+	cancel_stale_assembly_boms,
+	get_missing_sheet_items,
+	is_operations_enabled,
+	upsert_bom,
+)
 from cad_quote.builders.items import (
 	get_assembly_fingerprint,
 	get_default_hsn_code,
@@ -68,6 +73,19 @@ def validate_buildable(request):
 			frappe.ValidationError,
 		)
 	validate_current_prices(request)
+	validate_operations_enabled()
+
+
+def validate_operations_enabled():
+	"""Generated BOMs have operations, which ERPNext refuses unless Manufacturing Settings enables them."""
+	if not is_operations_enabled():
+		frappe.throw(
+			_(
+				"Enable 'Enable Operations & Job Cards' in Manufacturing Settings, then Create Quotation again."
+			),
+			frappe.ValidationError,
+			title=_("Operations Not Enabled"),
+		)
 
 
 def validate_current_prices(request):
