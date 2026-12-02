@@ -109,3 +109,67 @@ class DxfFacts:
 	pierces: int | None
 	bbox_mm: tuple[float, float] | None
 	reason: str
+
+
+@dataclass(frozen=True)
+class RateCard:
+	"""Shop rates and markups; defaults are the CA147 workbook rates."""
+
+	material_rate: float = 260.0
+	scrap_rate: float = 110.0
+	density_g_cc: float = 7.93
+	blank_margin_mm: float = 10.0
+	laser_rate_thick: float = 15.0
+	laser_rate_thin: float = 12.0
+	thick_threshold_mm: float = 1.5
+	pierce_charge: float = 2.0
+	bend_charge: float = 15.0
+	deburr_charge: float = 10.0
+	setup_charge: float = 200.0
+	weld_rate_per_mm: float = 1.2
+	pickling_charge: float = 150.0
+	packing_pct: float = 0.03
+	overhead_pct: float = 0.10
+	profit_pct: float = 0.25
+	profit_basis: Literal["on_cost", "on_price"] = "on_cost"
+	round_to: float = 5.0
+
+
+@dataclass(frozen=True)
+class PartInput:
+	part_number: str
+	thickness_mm: float
+	blank_length_mm: float
+	blank_width_mm: float
+	net_weight_g: float
+	cut_length_mm: float
+	pierces: int
+	bends: int
+	geometry_hash: str | None = None
+
+
+@dataclass(frozen=True)
+class PartCost:
+	part_number: str
+	material: float
+	laser: float
+	bending: float
+	deburr: float
+	setup: float
+	total: float
+
+
+@dataclass(frozen=True)
+class AssemblyPrice:
+	assembly: str
+	quantity: int
+	parts: list[PartCost]
+	child_total: float
+	weld: float
+	pickling: float
+	factory_cost: float
+	packing: float
+	overhead: float
+	profit: float
+	unit_price: float
+	quoted_unit_price: float
