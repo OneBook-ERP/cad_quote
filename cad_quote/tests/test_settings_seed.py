@@ -1,7 +1,6 @@
 from contextlib import contextmanager
 from unittest.mock import patch
 
-import erpnext
 import frappe
 from frappe.tests import IntegrationTestCase
 
@@ -98,7 +97,7 @@ class TestSeed(IntegrationTestCase):
 		log_error.assert_not_called()
 
 	def test_tax_templates_are_found_by_category_and_title(self):
-		company = erpnext.get_default_company()
+		company = seed.get_default_company()
 		self.assertEqual(seed.find_tax_templates(company, "In-State", "Output GST In-state%"), [IN_STATE])
 		self.assertEqual(seed.find_tax_templates(company, "Out-State", "Output GST Out-state%"), [OUT_STATE])
 
@@ -114,6 +113,19 @@ class TestSeed(IntegrationTestCase):
 				seed.fill_tax_templates()
 			set_value.assert_not_called()
 			log_error.assert_called_once()
+
+	def test_tax_templates_skip_silently_without_company_or_categories(self):
+		values = dict.fromkeys(("in_state_tax_template", "out_of_state_tax_template"))
+		for target, attribute in ((seed, "get_default_company"), (frappe.db, "exists")):
+			with (
+				self.subTest(attribute=attribute),
+				self.patch_settings(values) as set_value,
+				patch.object(target, attribute, return_value=None),
+				patch.object(frappe, "log_error") as log_error,
+			):
+				seed.fill_tax_templates()
+			set_value.assert_not_called()
+			log_error.assert_not_called()
 
 	def test_migrate_fills_tax_templates(self):
 		with (

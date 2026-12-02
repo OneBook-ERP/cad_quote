@@ -1,5 +1,6 @@
-import erpnext
 import frappe
+
+from cad_quote.cad_quote.doctype.cad_quote_settings.cad_quote_settings import get_default_company
 
 OPERATING_COMPONENT = "CQ Operating Cost"
 RAW_MATERIAL_ITEM_GROUP = "Raw Material"
@@ -44,10 +45,15 @@ def execute():
 
 
 def fill_tax_templates():
-	"""Fill blank location-rule tax template settings with the one matching template; never overwrite."""
-	company = erpnext.get_default_company()
+	"""Fill blank location-rule tax template settings with the one matching template; never overwrite.
+
+	Skips silently without a default company or without the tax category (no India Compliance).
+	"""
+	company = get_default_company()
 	problems = []
 	for fieldname, (category, title) in TAX_TEMPLATE_DEFAULTS.items():
+		if not company or not frappe.db.exists("Tax Category", category):
+			continue
 		if frappe.db.get_single_value(SETTINGS, fieldname):
 			continue
 		matches = find_tax_templates(company, category, title)

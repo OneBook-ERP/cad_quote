@@ -1,6 +1,5 @@
 from dataclasses import fields
 
-import erpnext
 import frappe
 from frappe import _
 from frappe.model.document import Document
@@ -25,12 +24,14 @@ class CADQuoteSettings(Document):
 		self.validate_tax_templates()
 
 	def validate_tax_templates(self):
-		"""Each set template is an enabled one of the default company; in-state and out-of-state differ."""
-		company = erpnext.get_default_company()
+		"""Each changed template is an enabled one of the default company; in-state and out-of-state differ."""
+		company = get_default_company()
 		for fieldname in TAX_TEMPLATE_FIELDS:
 			template = self.get(fieldname)
+			if not template or not self.has_value_changed(fieldname):
+				continue
 			filters = {"name": template, "company": company, "disabled": 0}
-			if template and not frappe.db.exists("Sales Taxes and Charges Template", filters):
+			if not frappe.db.exists("Sales Taxes and Charges Template", filters):
 				frappe.throw(
 					_("{0}: {1} is not an enabled Sales Taxes and Charges Template of {2}").format(
 						_(self.meta.get_label(fieldname)), template, company
@@ -81,6 +82,11 @@ def parse_quantities(text: str | None) -> list[int]:
 	if len(set(quantities)) != len(quantities):
 		raise ValueError(f"Quantities must not repeat, got {text!r}")
 	return quantities
+
+
+def get_default_company() -> str | None:
+	"""The site's default company (Global Defaults), not the user's own default."""
+	return frappe.db.get_single_value("Global Defaults", "default_company") or None
 
 
 def get_default_quantities() -> list[int]:

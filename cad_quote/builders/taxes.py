@@ -2,6 +2,15 @@ from dataclasses import dataclass
 
 import frappe
 
+from cad_quote.builders.addresses import (
+	SHIPPING_BASIS,
+	get_address_basis,
+	get_address_problem,
+	get_address_state,
+	get_company_address,
+	get_customer_address,
+)
+
 SETTINGS = "CAD Quote Settings"
 TAX_SETTINGS = ("sales_taxes_template", "in_state_tax_template", "out_of_state_tax_template")
 NO_TAX_TEMPLATE = "NO_TAX_TEMPLATE"
@@ -14,98 +23,85 @@ BRANCH_LABELS = {
 
 @dataclass(frozen=True)
 class TaxDecision:
-	"""The chosen template (or None with the flag code to raise), why, and the addresses compared."""
+	"""The chosen template (or None with the flag code to raise), why, and the addresses compared.
+
+	customer_address_field is the Quotation field the compared customer address belongs in:
+	customer_address on the billing basis, shipping_address_name on the shipping basis.
+	"""
 
 	template: str | None
 	reason: str
 	flag_code: str | None = None
 	company_address: str | None = None
 	customer_address: str | None = None
+	customer_address_field: str = "customer_address"
 
 
-def get_tax_template(company: str, customer: str) -> tuple[str | None, str]:
+def get_tax_template(
+	company: str, customer: str, shipping_address: str | None = None
+) -> tuple[str | None, str]:
 	"""Template for a Quotation from company to customer, or None, with a short reason."""
-	decision = get_tax_decision(company, customer)
+	decision = get_tax_decision(company, customer, shipping_address)
 	return decision.template, decision.reason
 
 
-def get_tax_decision(company: str, customer: str) -> TaxDecision:
-	"""Fixed template if set; else in-state or out-of-state by comparing company and customer states."""
+def get_tax_decision(company: str, customer: str, shipping_address: str | None = None) -> TaxDecision:
+	"""Fixed template if set; else in-state or out-of-state by comparing company and customer states.
+
+	The customer side follows Accounts Settings "Determine Address Tax Category From", as India
+	Compliance does for the place of supply. A chosen template is re-checked against the company.
+	"""
 	settings = get_tax_settings()
 	if settings.sales_taxes_template:
-		return TaxDecision(settings.sales_taxes_template, "fixed tax template in CAD Quote Settings")
+		fixed = TaxDecision(settings.sales_taxes_template, "fixed tax template in CAD Quote Settings")
+		return check_template(fixed, company)
 	if not settings.in_state_tax_template and not settings.out_of_state_tax_template:
 		return TaxDecision(None, "no tax templates in CAD Quote Settings", NO_TAX_TEMPLATE)
 	company_address = get_company_address(company)
-	if not get_address_state(company_address):
-		reason = f"Company {company} has no address with a state (mark one as Your Company Address)"
-		return TaxDecision(None, reason, TAX_TEMPLATE_UNDETERMINED)
-	customer_address = get_customer_address(customer)
-	if not get_address_state(customer_address):
-		reason = f"Customer {customer} has no billing address with a state"
-		return TaxDecision(None, reason, TAX_TEMPLATE_UNDETERMINED)
-	return get_location_decision(settings, company_address, customer_address)
+	if not company_address:
+		return undetermined(f"Company {company} has no address with a state (mark one as Your Company Address)")
+	is_shipping = get_address_basis() == SHIPPING_BASIS
+	customer_address = get_customer_address(customer, is_shipping, shipping_address)
+	if not customer_address:
+		return undetermined(f"Customer {customer} has no {'shipping' if is_shipping else 'billing'} address")
+	problem = get_address_problem(company_address) or get_address_problem(customer_address, customer)
+	if problem:
+		return undetermined(problem)
+	decision = get_location_decision(settings, company_address, customer_address, is_shipping)
+	return check_template(decision, company)
 
 
-def get_location_decision(settings, company_address, customer_address) -> TaxDecision:
+def get_location_decision(settings, company_address, customer_address, is_shipping: bool) -> TaxDecision:
 	is_same_state = get_address_state(company_address) == get_address_state(customer_address)
 	fieldname = "in_state_tax_template" if is_same_state else "out_of_state_tax_template"
-	where = "same state" if is_same_state else "different states"
-	addresses = {"company_address": company_address.name, "customer_address": customer_address.name}
+	where = "the same state" if is_same_state else "different states"
+	reason = f"company address {company_address.name} and customer address {customer_address.name} are in {where}"
+	addresses = {
+		"company_address": company_address.name,
+		"customer_address": customer_address.name,
+		"customer_address_field": "shipping_address_name" if is_shipping else "customer_address",
+	}
 	if not settings.get(fieldname):
-		reason = f"company and customer are in {where} but {BRANCH_LABELS[fieldname]} is not set in CAD Quote Settings"
+		reason = f"{reason} but {BRANCH_LABELS[fieldname]} is not set in CAD Quote Settings"
 		return TaxDecision(None, reason, TAX_TEMPLATE_UNDETERMINED, **addresses)
-	return TaxDecision(settings.get(fieldname), f"company and customer are in {where}", **addresses)
+	return TaxDecision(settings.get(fieldname), reason, **addresses)
+
+
+def check_template(decision: TaxDecision, company: str) -> TaxDecision:
+	"""Keep the decision only if its template is still enabled and belongs to the company."""
+	if not decision.template:
+		return decision
+	filters = {"name": decision.template, "company": company, "disabled": 0}
+	if frappe.db.exists("Sales Taxes and Charges Template", filters):
+		return decision
+	return undetermined(f"tax template {decision.template} is disabled or not a template of {company}")
+
+
+def undetermined(reason: str) -> TaxDecision:
+	return TaxDecision(None, reason, TAX_TEMPLATE_UNDETERMINED)
 
 
 def get_tax_settings() -> frappe._dict:
 	return frappe._dict(
 		{fieldname: frappe.db.get_single_value(SETTINGS, fieldname) for fieldname in TAX_SETTINGS}
 	)
-
-
-def get_address_state(address) -> str:
-	"""Comparable state of an address: gst_state when set, else state; whitespace and case folded."""
-	if not address:
-		return ""
-	value = address.get("gst_state") or address.get("state") or ""
-	return " ".join(value.split()).casefold()
-
-
-def get_company_address(company: str) -> frappe._dict | None:
-	"""The company's enabled own address, primary first."""
-	return get_linked_address("Company", company, {"is_your_company_address": 1})
-
-
-def get_customer_address(customer: str) -> frappe._dict | None:
-	"""The customer's primary address, else its first enabled billing address."""
-	primary = frappe.db.get_value("Customer", customer, "customer_primary_address")
-	if primary:
-		address = frappe.db.get_value(
-			"Address", {"name": primary, "disabled": 0}, get_address_fields(), as_dict=True
-		)
-		if address:
-			return address
-	return get_linked_address("Customer", customer, {"address_type": "Billing"})
-
-
-def get_linked_address(link_doctype: str, link_name: str, filters: dict) -> frappe._dict | None:
-	addresses = frappe.get_all(
-		"Address",
-		filters=[
-			["Dynamic Link", "link_doctype", "=", link_doctype],
-			["Dynamic Link", "link_name", "=", link_name],
-			["disabled", "=", 0],
-			*[[fieldname, "=", value] for fieldname, value in filters.items()],
-		],
-		fields=get_address_fields(),
-		order_by="is_primary_address desc, creation asc",
-		limit=1,
-	)
-	return addresses[0] if addresses else None
-
-
-def get_address_fields() -> list[str]:
-	"""Address fields to read; gst_state only exists with India Compliance."""
-	has_gst_state = frappe.get_meta("Address").has_field("gst_state")
-	return ["name", "state", "gst_state"] if has_gst_state else ["name", "state"]

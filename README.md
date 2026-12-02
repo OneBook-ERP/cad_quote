@@ -24,12 +24,16 @@ Install and migrate create the custom fields and seed data (raw-material sheet I
 Open **CAD Quote Settings** and check the rate card: material, scrap, laser, pierce, bend, deburr, setup, weld, pickling, packing, overhead and profit. These fields are owner decisions:
 
 - **Default HSN Code**: the HSN/SAC code put on the generated Items. On sites whose GST Settings validate HSN codes, the Item/BOM build is refused until this is set, or until the assembly Item Group has one.
-- **Tax templates** for the draft Quotation (`cad_quote/builders/taxes.py`, `get_tax_template`):
-  - **In-state Tax Template** (CGST + SGST) and **Out-of-state Tax Template** (IGST). Migrate fills each blank one with the default company's single enabled template of tax category In-State / Out-State titled `Output GST In-state…` / `Output GST Out-state…`; it never overwrites a value and logs an Error Log when none or several match.
-  - The location rule compares the state of the company's primary address (an Address marked *Your Company Address*) with the state of the customer's primary address (else its first billing address). `gst_state` (India Compliance) is used when set, else `state`; case and spacing are ignored. Same state → In-state, different → Out-of-state. The Quotation's company and customer address fields are set to the compared addresses.
+- **Tax templates** for the draft Quotation (`cad_quote/builders/taxes.py` `get_tax_template`; address lookups in `addresses.py`):
+  - **In-state Tax Template** (CGST + SGST) and **Out-of-state Tax Template** (IGST). Migrate fills each blank one with the default company's (Global Defaults) single enabled template of tax category In-State / Out-State titled `Output GST In-state…` / `Output GST Out-state…`. It never overwrites a value, skips silently without a default company or without those tax categories, and logs one Error Log when none or several templates match.
+  - The location rule compares the company's primary address (an Address marked *Your Company Address*) with the customer address chosen by Accounts Settings → *Determine Address Tax Category From*, as India Compliance does for the place of supply:
+    - Billing Address: the customer's primary address (`customer_primary_address`, which may be a Shipping-type address and still wins), else its first billing address. It is written to the Quotation's Customer Address.
+    - Shipping Address: the Quotation's shipping address, else the customer's preferred shipping address. It is written to the Quotation's Shipping Address.
+  - With India Compliance both addresses must have a GST State (`gst_state`); case and spacing are ignored. Without India Compliance `state` is compared. Same state → In-state, different → Out-of-state. A customer address outside India or with GST category Overseas/SEZ is never guessed (zero-rated under LUT or IGST is the owner's choice).
   - **Fixed tax template (overrides the location rule)**: when set, every draft gets this template.
-  - When no template can be chosen (no company address, no customer billing address, a missing state or a missing branch template), the Quotation gets no new taxes and the request shows `TAX_TEMPLATE_UNDETERMINED` with the reason. With all three fields blank it shows `NO_TAX_TEMPLATE`. A re-run with a different template replaces the tax rows; with the same template, edited tax rows are kept.
-  - Settings refuse a template that is not an enabled template of the default company, and the same template for both branches.
+  - When no template can be chosen (no company address, no customer address, a missing GST State, an export/SEZ customer, a missing branch template, or a template since disabled or of another company), the Quotation gets no new taxes and the request shows `TAX_TEMPLATE_UNDETERMINED` with the reason. With all three fields blank it shows `NO_TAX_TEMPLATE`. A re-run with a different template replaces the tax rows; with the same template, edited tax rows are kept.
+  - CAD Quote never sets `place_of_supply` or the company GSTIN. For a GST-registered company India Compliance sets the place of supply only while it is blank, so after an address change a re-run draft can keep a stale place of supply; check it before submitting (owner's call).
+  - Settings refuse a changed template that is not an enabled template of the default company, and the same template for both branches.
 
 Rate changes apply to new runs and to **Reprice**. Each request keeps the rates it used in `rate_card_snapshot`.
 
@@ -90,7 +94,7 @@ A few cases behave differently:
 | `BOM_NOT_DEFAULT` | warn | builder | An Item keeps its hand-made default BOM, so the generated BOM is not the default. |
 | `BOM_REPLACED` | warn | builder | A BOM built by another request was replaced. |
 | `NO_TAX_TEMPLATE` | warn | builder | No tax template is configured in Settings at all, so the Quotation taxes were not set. |
-| `TAX_TEMPLATE_UNDETERMINED` | warn | builder | The location rule could not choose a template (missing address, state or branch template); the message says which. Taxes were not set. |
+| `TAX_TEMPLATE_UNDETERMINED` | warn | builder | The location rule could not choose a template (missing address or GST State, export/SEZ customer, missing or unusable template); the message says which. No taxes were added by CAD Quote. |
 | `PREVIOUS_REVISION_QUOTED` | info | builder | Another revision of the drawing was quoted before. Shows that rate and the change. |
 
 Builder flags are dropped on each Reprice and raised again by the next Create Quotation.
@@ -127,6 +131,7 @@ Builder flags are dropped on each Reprice and raised again by the next Create Qu
   - `build.py`, `items.py`, `boms.py`: Items and BOMs.
   - `quotation.py`, `drafts.py`: the draft Quotation.
   - `taxes.py`: tax template choice (fixed template or in-state/out-of-state by address state).
+  - `addresses.py`: company and customer address lookup and comparable GST state.
   - `revisions.py`: previous-revision lookup.
   - `rendering.py`: the tier table in `Quotation.cq_tier_table`.
 - `cad_quote/setup/` holds the custom fields (`custom_fields.py`) and seed data (`seed.py`). `CAD Quote Settings` is the rate card.

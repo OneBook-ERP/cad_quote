@@ -100,6 +100,17 @@ class TestCADQuoteSettings(IntegrationTestCase):
 					with self.assertRaisesRegex(frappe.ValidationError, "enabled Sales Taxes"):
 						settings.validate()
 
+	def test_unchanged_disabled_template_does_not_block_other_saves(self):
+		frappe.db.set_value("Sales Taxes and Charges Template", DISABLED_TEMPLATE, "disabled", 1)
+		self.addCleanup(
+			frappe.db.set_value, "Sales Taxes and Charges Template", DISABLED_TEMPLATE, "disabled", 0
+		)
+		settings = frappe.new_doc("CAD Quote Settings")
+		settings.in_state_tax_template = DISABLED_TEMPLATE
+		settings._doc_before_save = frappe.copy_doc(settings)
+		settings.setup_charge = 300
+		settings.validate()
+
 	def test_in_state_and_out_of_state_must_differ(self):
 		settings = frappe.new_doc("CAD Quote Settings")
 		settings.in_state_tax_template = OUT_STATE

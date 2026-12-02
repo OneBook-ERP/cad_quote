@@ -177,11 +177,13 @@ def set_quotation_items(quotation, request):
 def set_quotation_taxes(quotation, request):
 	"""Taxes from the CAD Quote tax rule; without a template, existing taxes stay and a warn flag says why.
 
-	A new template replaces the tax rows; an unchanged one keeps rows the user edited.
+	A new template replaces the tax rows; an unchanged one keeps rows the user edited. place_of_supply is
+	left to India Compliance, which sets it only while blank, so on a registered company's re-run with a
+	changed address it can be stale; correcting it is the owner's call.
 	"""
-	decision = get_tax_decision(quotation.company, request.customer)
+	decision = get_tax_decision(quotation.company, request.customer, quotation.get("shipping_address_name"))
 	if not decision.template:
-		result = "existing taxes left unchanged" if quotation.taxes else "the Quotation has no taxes"
+		result = "existing taxes left unchanged" if quotation.taxes else "no taxes were added by CAD Quote"
 		flag = Flag(decision.flag_code, "warn", f"{decision.reason}; {result}")
 		request.append("review_flags", get_flag_row(flag, None))
 		return
@@ -195,9 +197,13 @@ def set_quotation_taxes(quotation, request):
 
 def set_party_addresses(quotation, decision):
 	"""Point the Quotation at the addresses the tax rule compared, with their display text."""
+	display_fields = {"customer_address": "address_display", "shipping_address_name": "shipping_address"}
 	addresses = {
 		"company_address": ("company_address_display", decision.company_address),
-		"customer_address": ("address_display", decision.customer_address),
+		decision.customer_address_field: (
+			display_fields[decision.customer_address_field],
+			decision.customer_address,
+		),
 	}
 	for fieldname, (display_field, address) in addresses.items():
 		if not address or not quotation.meta.has_field(fieldname) or quotation.get(fieldname) == address:
