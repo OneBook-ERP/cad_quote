@@ -154,7 +154,7 @@ def test_empty_quantity_cell_names_part(pdf_path, monkeypatch):
 		return "" if bounds[0] > 1100 and original(words, bounds) == "1" else original(words, bounds)
 
 	monkeypatch.setattr(drawing_pdf, "_cell_text", blank_quantity)
-	with pytest.raises(DrawingParseError, match="CA147-180-040-003.*quantity"):
+	with pytest.raises(DrawingParseError, match=r"CA147-180-040-003.*quantity"):
 		parse_drawing_pdf(pdf_path("041"))
 
 
