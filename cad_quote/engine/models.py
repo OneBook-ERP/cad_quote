@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 
 @dataclass(frozen=True)
@@ -61,3 +61,26 @@ class DrawingFacts:
 	bom: list[BomRow] = field(default_factory=list)
 	revisions: list[RevisionEntry] = field(default_factory=list)
 	part_sheets: dict[str, PartSheet] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class SolidFacts:
+	"""Geometry measured from one STEP solid."""
+
+	index: int
+	volume_mm3: float
+	area_mm2: float
+	bbox_mm: tuple[float, float, float]
+	planar_faces: int
+	cylindrical_faces: int
+	shape: Any = field(default=None, compare=False, repr=False)
+
+
+@dataclass(frozen=True)
+class MatchResult:
+	"""Outcome of matching STEP solids to BOM part numbers."""
+
+	matched: dict[str, SolidFacts] = field(default_factory=dict)
+	unmatched_solids: list[int] = field(default_factory=list)
+	unmatched_parts: list[str] = field(default_factory=list)
+	by_elimination: list[str] = field(default_factory=list)
