@@ -9,6 +9,7 @@ from cad_quote.tests.item_bom_case import HSN_CODE, ITEM_PATTERN, OK_CHUTE, TEST
 from cad_quote.tests.request_case import FIXTURES
 
 QUOTATION = "cad_quote.builders.quotation"
+TAXES = "cad_quote.builders.taxes"
 TAX_TEMPLATE_TITLE = "Output GST In-state"
 REJECTION_CHUTE = f"{TEST_PREFIX}CA147-180-031-000"
 WORKBOOK_WELDS = {OK_CHUTE: 320, REJECTION_CHUTE: 136}
@@ -16,15 +17,23 @@ MANUAL_ITEM = f"{TEST_PREFIX}FREIGHT"
 
 
 class QuotationTestCase(ItemBomTestCase):
-	"""ItemBomTestCase plus a mocked tax template and removal of every CQTEST- Quotation."""
+	"""ItemBomTestCase plus mocked tax template settings and removal of every CQTEST- Quotation."""
 
 	def setUp(self):
 		super().setUp()
 		self.addCleanup(remove_test_quotations)
 		self.patch_tax_template(get_tax_template())
 
-	def patch_tax_template(self, template: str | None):
-		patcher = patch(f"{QUOTATION}.get_sales_taxes_template", return_value=template)
+	def patch_tax_template(
+		self, template: str | None, in_state: str | None = None, out_of_state: str | None = None
+	):
+		"""Patch the three CAD Quote Settings tax template fields; the real Settings are never saved."""
+		settings = frappe._dict(
+			sales_taxes_template=template,
+			in_state_tax_template=in_state,
+			out_of_state_tax_template=out_of_state,
+		)
+		patcher = patch(f"{TAXES}.get_tax_settings", return_value=settings)
 		patcher.start()
 		self.addCleanup(patcher.stop)
 

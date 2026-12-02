@@ -31,6 +31,8 @@
   "round_to",
   "quotation_section",
   "sales_taxes_template",
+  "in_state_tax_template",
+  "out_of_state_tax_template",
   "default_quantities",
   "default_hsn_code",
   "quotation_column",
@@ -211,9 +213,24 @@
    "label": "Quotation"
   },
   {
+   "description": "When set, every draft Quotation gets this template. Leave blank to choose by company and customer state.",
    "fieldname": "sales_taxes_template",
    "fieldtype": "Link",
-   "label": "Sales Taxes Template",
+   "label": "Fixed tax template (overrides the location rule)",
+   "options": "Sales Taxes and Charges Template"
+  },
+  {
+   "description": "Used when the company's address and the customer's billing address are in the same state (CGST + SGST).",
+   "fieldname": "in_state_tax_template",
+   "fieldtype": "Link",
+   "label": "In-state Tax Template",
+   "options": "Sales Taxes and Charges Template"
+  },
+  {
+   "description": "Used when the company's address and the customer's billing address are in different states (IGST).",
+   "fieldname": "out_of_state_tax_template",
+   "fieldtype": "Link",
+   "label": "Out-of-state Tax Template",
    "options": "Sales Taxes and Charges Template"
   },
   {
@@ -246,7 +263,7 @@
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-02 23:30:00.000000",
+ "modified": "2026-12-03 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "CAD Quote",
  "name": "CAD Quote Settings",

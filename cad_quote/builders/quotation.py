@@ -1,12 +1,14 @@
 import erpnext
 import frappe
 from frappe import _
+from frappe.contacts.doctype.address.address import get_address_display
 from frappe.utils import add_days, cint, getdate, today
 
 from cad_quote.builders.build import build_items_and_boms, validate_buildable
 from cad_quote.builders.drafts import find_draft_quotation
 from cad_quote.builders.rendering import get_flag_text, get_tier_table
 from cad_quote.builders.revisions import get_previous_revision_flag
+from cad_quote.builders.taxes import get_tax_decision
 from cad_quote.engine.models import Flag
 from cad_quote.quote_request.rows import QUOTATION_FLAGS, get_flag_row
 
@@ -61,7 +63,7 @@ def upsert_quotation(request) -> str:
 	Lines whose cq_request is this request are owned: their qty, rate, price list rate, UOM and flags are
 	overwritten (discounts and margins cleared); lines of gone assemblies are removed. Other lines, the
 	terms and the remaining header fields are left as the user set them. Writes the quotation back-link
-	and the NO_TAX_TEMPLATE / PREVIOUS_REVISION_QUOTED flags on the request.
+	and the tax and PREVIOUS_REVISION_QUOTED flags on the request.
 	"""
 	request = frappe.get_doc(DOCTYPE, request.name, for_update=True)
 	validate_quotable(request)
@@ -173,16 +175,36 @@ def set_quotation_items(quotation, request):
 
 
 def set_quotation_taxes(quotation, request):
-	"""Taxes from the settings template; without one, existing taxes stay and a warn flag says so."""
-	template = get_sales_taxes_template()
-	if not template:
+	"""Taxes from the CAD Quote tax rule; without a template, existing taxes stay and a warn flag says why.
+
+	A new template replaces the tax rows; an unchanged one keeps rows the user edited.
+	"""
+	decision = get_tax_decision(quotation.company, request.customer)
+	if not decision.template:
 		result = "existing taxes left unchanged" if quotation.taxes else "the Quotation has no taxes"
-		message = f"no Sales Taxes and Charges Template in CAD Quote Settings; {result}"
-		request.append("review_flags", get_flag_row(Flag("NO_TAX_TEMPLATE", "warn", message), None))
+		flag = Flag(decision.flag_code, "warn", f"{decision.reason}; {result}")
+		request.append("review_flags", get_flag_row(flag, None))
 		return
-	quotation.taxes_and_charges = template
+	set_party_addresses(quotation, decision)
+	if quotation.taxes_and_charges == decision.template and quotation.taxes:
+		return
+	quotation.taxes_and_charges = decision.template
 	quotation.set("taxes", [])
 	quotation.append_taxes_from_master()
+
+
+def set_party_addresses(quotation, decision):
+	"""Point the Quotation at the addresses the tax rule compared, with their display text."""
+	addresses = {
+		"company_address": ("company_address_display", decision.company_address),
+		"customer_address": ("address_display", decision.customer_address),
+	}
+	for fieldname, (display_field, address) in addresses.items():
+		if not address or not quotation.meta.has_field(fieldname) or quotation.get(fieldname) == address:
+			continue
+		if frappe.db.exists("Address", address):
+			quotation.set(fieldname, address)
+			quotation.set(display_field, get_address_display(address))
 
 
 def save_quotation(quotation, request):
@@ -194,7 +216,3 @@ def save_quotation(quotation, request):
 		frappe.throw(
 			_("{0}: the Quotation could not be created: {1}").format(request.name, error), type(error)
 		)
-
-
-def get_sales_taxes_template() -> str | None:
-	return frappe.db.get_single_value("CAD Quote Settings", "sales_taxes_template") or None

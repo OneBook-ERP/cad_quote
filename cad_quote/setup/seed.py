@@ -1,3 +1,4 @@
+import erpnext
 import frappe
 
 OPERATING_COMPONENT = "CQ Operating Cost"
@@ -23,6 +24,13 @@ OPERATION_WORKSTATIONS = {
 
 RAW_MATERIAL_ITEMS = ("SS304 Sheet 1.2mm", "SS304 Sheet 1.6mm")
 
+SETTINGS = "CAD Quote Settings"
+# Settings field: (tax category, non-RCM title pattern) of the company's GST output template.
+TAX_TEMPLATE_DEFAULTS = {
+	"in_state_tax_template": ("In-State", "Output GST In-state%"),
+	"out_of_state_tax_template": ("Out-State", "Output GST Out-state%"),
+}
+
 
 def execute():
 	"""Create the workstations, operations and raw-material items quoting relies on; skips existing ones."""
@@ -32,6 +40,30 @@ def execute():
 	for operation, workstation in OPERATION_WORKSTATIONS.items():
 		create_operation(operation, workstation)
 	create_raw_material_items()
+	fill_tax_templates()
+
+
+def fill_tax_templates():
+	"""Fill blank location-rule tax template settings with the one matching template; never overwrite."""
+	company = erpnext.get_default_company()
+	problems = []
+	for fieldname, (category, title) in TAX_TEMPLATE_DEFAULTS.items():
+		if frappe.db.get_single_value(SETTINGS, fieldname):
+			continue
+		matches = find_tax_templates(company, category, title)
+		if len(matches) == 1:
+			frappe.db.set_single_value(SETTINGS, fieldname, matches[0])
+		else:
+			problems.append(
+				f"{fieldname}: {len(matches)} templates of {company!r} match {category!r} {title!r}"
+			)
+	if problems:
+		frappe.log_error("CAD Quote seed left tax templates blank", "\n".join(problems))
+
+
+def find_tax_templates(company: str | None, category: str, title: str) -> list[str]:
+	filters = {"company": company, "tax_category": category, "title": ["like", title], "disabled": 0}
+	return frappe.get_all("Sales Taxes and Charges Template", filters, pluck="name", order_by="name")
 
 
 def create_raw_material_items():

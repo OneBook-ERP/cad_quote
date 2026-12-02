@@ -4,6 +4,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from cad_quote.cad_quote.doctype.cad_quote_settings.cad_quote_settings import (
+	TAX_TEMPLATE_FIELDS,
 	get_default_quantities,
 	parse_quantities,
 )
@@ -11,6 +12,8 @@ from cad_quote.engine.models import RateCard
 from cad_quote.tests.base import ERPNEXT_LINK_DEPENDENCIES, get_site_fingerprint
 
 IGNORE_TEST_RECORD_DEPENDENCIES = ERPNEXT_LINK_DEPENDENCIES
+OUT_STATE = "Output GST Out-state - FZN"
+DISABLED_TEMPLATE = "Output GST In-state - FZN"
 
 
 class TestCADQuoteSettings(IntegrationTestCase):
@@ -81,3 +84,25 @@ class TestCADQuoteSettings(IntegrationTestCase):
 		settings.default_quantities = "1,ten"
 		with self.assertRaises(frappe.ValidationError):
 			settings.save()
+
+	def test_tax_templates_must_be_enabled_templates_of_the_company(self):
+		frappe.db.set_value("Sales Taxes and Charges Template", DISABLED_TEMPLATE, "disabled", 1)
+		self.addCleanup(
+			frappe.db.set_value, "Sales Taxes and Charges Template", DISABLED_TEMPLATE, "disabled", 0
+		)
+		for fieldname in TAX_TEMPLATE_FIELDS:
+			settings = frappe.new_doc("CAD Quote Settings")
+			settings.set(fieldname, OUT_STATE)
+			settings.validate()
+			for template in ("CQTEST missing template", DISABLED_TEMPLATE):
+				with self.subTest(fieldname=fieldname, template=template):
+					settings.set(fieldname, template)
+					with self.assertRaisesRegex(frappe.ValidationError, "enabled Sales Taxes"):
+						settings.validate()
+
+	def test_in_state_and_out_of_state_must_differ(self):
+		settings = frappe.new_doc("CAD Quote Settings")
+		settings.in_state_tax_template = OUT_STATE
+		settings.out_of_state_tax_template = OUT_STATE
+		with self.assertRaisesRegex(frappe.ValidationError, "must not be the same"):
+			settings.validate()

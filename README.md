@@ -21,10 +21,15 @@ Install and migrate create the custom fields and seed data (raw-material sheet I
 
 ### Settings to fill before first use
 
-Open **CAD Quote Settings** and check the rate card: material, scrap, laser, pierce, bend, deburr, setup, weld, pickling, packing, overhead and profit. Two fields have no default and are owner decisions:
+Open **CAD Quote Settings** and check the rate card: material, scrap, laser, pierce, bend, deburr, setup, weld, pickling, packing, overhead and profit. These fields are owner decisions:
 
 - **Default HSN Code**: the HSN/SAC code put on the generated Items. On sites whose GST Settings validate HSN codes, the Item/BOM build is refused until this is set, or until the assembly Item Group has one.
-- **Sales Taxes Template**: the taxes applied to the draft Quotation. When it is blank, the Quotation gets no taxes and the request shows `NO_TAX_TEMPLATE`.
+- **Tax templates** for the draft Quotation (`cad_quote/builders/taxes.py`, `get_tax_template`):
+  - **In-state Tax Template** (CGST + SGST) and **Out-of-state Tax Template** (IGST). Migrate fills each blank one with the default company's single enabled template of tax category In-State / Out-State titled `Output GST In-state…` / `Output GST Out-state…`; it never overwrites a value and logs an Error Log when none or several match.
+  - The location rule compares the state of the company's primary address (an Address marked *Your Company Address*) with the state of the customer's primary address (else its first billing address). `gst_state` (India Compliance) is used when set, else `state`; case and spacing are ignored. Same state → In-state, different → Out-of-state. The Quotation's company and customer address fields are set to the compared addresses.
+  - **Fixed tax template (overrides the location rule)**: when set, every draft gets this template.
+  - When no template can be chosen (no company address, no customer billing address, a missing state or a missing branch template), the Quotation gets no new taxes and the request shows `TAX_TEMPLATE_UNDETERMINED` with the reason. With all three fields blank it shows `NO_TAX_TEMPLATE`. A re-run with a different template replaces the tax rows; with the same template, edited tax rows are kept.
+  - Settings refuse a template that is not an enabled template of the default company, and the same template for both branches.
 
 Rate changes apply to new runs and to **Reprice**. Each request keeps the rates it used in `rate_card_snapshot`.
 
@@ -84,7 +89,8 @@ A few cases behave differently:
 | `SHEET_ITEM_MISSING` | warn | builder | No raw-material sheet Item exists for a part thickness. |
 | `BOM_NOT_DEFAULT` | warn | builder | An Item keeps its hand-made default BOM, so the generated BOM is not the default. |
 | `BOM_REPLACED` | warn | builder | A BOM built by another request was replaced. |
-| `NO_TAX_TEMPLATE` | warn | builder | No Sales Taxes Template, so the Quotation taxes were not set. |
+| `NO_TAX_TEMPLATE` | warn | builder | No tax template is configured in Settings at all, so the Quotation taxes were not set. |
+| `TAX_TEMPLATE_UNDETERMINED` | warn | builder | The location rule could not choose a template (missing address, state or branch template); the message says which. Taxes were not set. |
 | `PREVIOUS_REVISION_QUOTED` | info | builder | Another revision of the drawing was quoted before. Shows that rate and the change. |
 
 Builder flags are dropped on each Reprice and raised again by the next Create Quotation.

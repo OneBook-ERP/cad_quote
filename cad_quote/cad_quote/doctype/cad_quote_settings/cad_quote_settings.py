@@ -1,5 +1,6 @@
 from dataclasses import fields
 
+import erpnext
 import frappe
 from frappe import _
 from frappe.model.document import Document
@@ -8,6 +9,7 @@ from frappe.utils import flt
 from cad_quote.engine.models import RateCard
 
 TEXT_FIELDS = ("material", "profit_basis")
+TAX_TEMPLATE_FIELDS = ("sales_taxes_template", "in_state_tax_template", "out_of_state_tax_template")
 
 
 class CADQuoteSettings(Document):
@@ -20,6 +22,26 @@ class CADQuoteSettings(Document):
 		except ValueError as error:
 			frappe.throw(str(error), frappe.ValidationError)
 		self.validate_hsn_code()
+		self.validate_tax_templates()
+
+	def validate_tax_templates(self):
+		"""Each set template is an enabled one of the default company; in-state and out-of-state differ."""
+		company = erpnext.get_default_company()
+		for fieldname in TAX_TEMPLATE_FIELDS:
+			template = self.get(fieldname)
+			filters = {"name": template, "company": company, "disabled": 0}
+			if template and not frappe.db.exists("Sales Taxes and Charges Template", filters):
+				frappe.throw(
+					_("{0}: {1} is not an enabled Sales Taxes and Charges Template of {2}").format(
+						_(self.meta.get_label(fieldname)), template, company
+					),
+					frappe.ValidationError,
+				)
+		if self.in_state_tax_template and self.in_state_tax_template == self.out_of_state_tax_template:
+			frappe.throw(
+				_("In-state and Out-of-state Tax Templates must not be the same template"),
+				frappe.ValidationError,
+			)
 
 	def validate_hsn_code(self):
 		"""With India Compliance, a set code must be a known GST HSN Code that passes its own checks."""

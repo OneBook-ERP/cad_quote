@@ -1,15 +1,20 @@
+from contextlib import contextmanager
 from unittest.mock import patch
 
+import erpnext
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from cad_quote import hooks
+from cad_quote import hooks, install
 from cad_quote.setup import custom_fields, seed
 
 ITEM_FIELDS = ("cq_drawing_no", "cq_revision", "cq_geometry_hash", "cq_thickness")
 WORKSTATIONS = ("CQ Laser", "CQ Press Brake", "CQ Deburr", "CQ TIG Weld", "CQ Pickling")
 OPERATIONS = ("Laser Cutting", "Bending", "Deburring", "TIG Welding", "Pickling")
 RAW_MATERIALS = ("SS304 Sheet 1.2mm", "SS304 Sheet 1.6mm")
+SETTINGS = "CAD Quote Settings"
+IN_STATE = "Output GST In-state - FZN"
+OUT_STATE = "Output GST Out-state - FZN"
 
 
 class TestCustomFields(IntegrationTestCase):
@@ -84,6 +89,55 @@ class TestSeed(IntegrationTestCase):
 			seed.create_raw_material_items()
 		create_item.assert_not_called()
 		log_error.assert_called_once()
+
+	def test_tax_templates_fill_only_blank_fields(self):
+		values = {"in_state_tax_template": None, "out_of_state_tax_template": "CQTEST kept"}
+		with self.patch_settings(values) as set_value, patch.object(frappe, "log_error") as log_error:
+			seed.fill_tax_templates()
+		set_value.assert_called_once_with(SETTINGS, "in_state_tax_template", IN_STATE)
+		log_error.assert_not_called()
+
+	def test_tax_templates_are_found_by_category_and_title(self):
+		company = erpnext.get_default_company()
+		self.assertEqual(seed.find_tax_templates(company, "In-State", "Output GST In-state%"), [IN_STATE])
+		self.assertEqual(seed.find_tax_templates(company, "Out-State", "Output GST Out-state%"), [OUT_STATE])
+
+	def test_ambiguous_or_missing_tax_templates_stay_blank_and_log_once(self):
+		values = dict.fromkeys(("in_state_tax_template", "out_of_state_tax_template"))
+		for matches in ([], ["CQTEST one", "CQTEST two"]):
+			with (
+				self.subTest(matches=matches),
+				self.patch_settings(values) as set_value,
+				patch.object(seed, "find_tax_templates", return_value=matches),
+				patch.object(frappe, "log_error") as log_error,
+			):
+				seed.fill_tax_templates()
+			set_value.assert_not_called()
+			log_error.assert_called_once()
+
+	def test_migrate_fills_tax_templates(self):
+		with (
+			patch.object(seed, "fill_tax_templates") as fill,
+			patch.object(install, "create_cad_quote_custom_fields"),
+		):
+			install.after_migrate()
+		fill.assert_called_once_with()
+
+	@contextmanager
+	def patch_settings(self, values: dict):
+		"""Serve CAD Quote Settings tax fields from values and record writes; the real doc is untouched."""
+		original = frappe.db.get_single_value
+
+		def get_single_value(doctype, fieldname, *args, **kwargs):
+			if doctype == SETTINGS and fieldname in values:
+				return values[fieldname]
+			return original(doctype, fieldname, *args, **kwargs)
+
+		with (
+			patch.object(frappe.db, "get_single_value", side_effect=get_single_value),
+			patch.object(frappe.db, "set_single_value") as set_value,
+		):
+			yield set_value
 
 	def count_masters(self):
 		return {
