@@ -24,17 +24,20 @@ class CADQuoteSettings(Document):
 		values = {}
 		for field in fields(RateCard):
 			value = self.get(field.name)
+			if value is None or value == "":
+				raise ValueError(f"{field.name} is required")
 			values[field.name] = value if field.name in TEXT_FIELDS else flt(value)
 		return RateCard(**values)
 
 	def get_default_quantities(self) -> list[int]:
+		"""Quantity breaks to quote, in the order entered."""
 		return parse_quantities(self.default_quantities)
 
 
 def parse_quantities(text: str | None) -> list[int]:
-	"""Parse "1,5,10" into distinct positive integers; raise ValueError on anything else."""
+	"""Parse "1,5,10" into distinct positive integers in input order; raise ValueError on anything else."""
 	parts = [part.strip() for part in (text or "").split(",")]
-	if not all(part.isdigit() and int(part) > 0 for part in parts):
+	if not all(part.isascii() and part.isdigit() and int(part) > 0 for part in parts):
 		raise ValueError(
 			f"Default quantities must be positive whole numbers separated by commas, got {text!r}"
 		)
@@ -45,4 +48,5 @@ def parse_quantities(text: str | None) -> list[int]:
 
 
 def get_default_quantities() -> list[int]:
+	"""Quantity breaks from the saved CAD Quote Settings."""
 	return frappe.get_single("CAD Quote Settings").get_default_quantities()

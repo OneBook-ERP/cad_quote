@@ -1,7 +1,10 @@
 import frappe
 
 OPERATING_COMPONENT = "CQ Operating Cost"
+RAW_MATERIAL_ITEM_GROUP = "Raw Material"
+RAW_MATERIAL_UOM = "Kg"
 
+# Placeholder hour rates (₹/h) so ERPNext shows an operating cost; the engine owns price (D1).
 WORKSTATION_HOUR_RATES = {
 	"CQ Laser": 900.0,
 	"CQ Press Brake": 600.0,
@@ -28,8 +31,26 @@ def execute():
 		create_workstation(workstation, hour_rate)
 	for operation, workstation in OPERATION_WORKSTATIONS.items():
 		create_operation(operation, workstation)
+	create_raw_material_items()
+
+
+def create_raw_material_items():
+	"""Create the sheet items once the setup wizard has made their Item Group and UOM."""
+	if not has_raw_material_masters():
+		frappe.log_error(
+			"CAD Quote seed skipped raw-material items",
+			f"Item Group {RAW_MATERIAL_ITEM_GROUP!r} or UOM {RAW_MATERIAL_UOM!r} is missing; "
+			"finish the setup wizard and run migrate.",
+		)
+		return
 	for item_code in RAW_MATERIAL_ITEMS:
 		create_raw_material_item(item_code)
+
+
+def has_raw_material_masters() -> bool:
+	return bool(
+		frappe.db.exists("Item Group", RAW_MATERIAL_ITEM_GROUP) and frappe.db.exists("UOM", RAW_MATERIAL_UOM)
+	)
 
 
 def create_operating_component():
@@ -67,8 +88,8 @@ def create_raw_material_item(item_code: str):
 			"doctype": "Item",
 			"item_code": item_code,
 			"item_name": item_code,
-			"item_group": "Raw Material",
-			"stock_uom": "Kg",
+			"item_group": RAW_MATERIAL_ITEM_GROUP,
+			"stock_uom": RAW_MATERIAL_UOM,
 			"is_stock_item": 0,
 			"is_sales_item": 0,
 			"description": item_code,

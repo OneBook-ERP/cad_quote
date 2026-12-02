@@ -8,12 +8,20 @@ from cad_quote.cad_quote.doctype.cad_quote_settings.cad_quote_settings import (
 	parse_quantities,
 )
 from cad_quote.engine.models import RateCard
+from cad_quote.tests.base import ERPNEXT_LINK_DEPENDENCIES, get_site_fingerprint
 
-# ERPNext's test records for this link bootstrap and commit _Test masters into the site.
-IGNORE_TEST_RECORD_DEPENDENCIES = ("Sales Taxes and Charges Template",)
+IGNORE_TEST_RECORD_DEPENDENCIES = ERPNEXT_LINK_DEPENDENCIES
 
 
 class TestCADQuoteSettings(IntegrationTestCase):
+	@classmethod
+	def setUpClass(cls):
+		cls.site_fingerprint = get_site_fingerprint()
+		super().setUpClass()
+
+	def test_class_setup_commits_no_erpnext_test_records(self):
+		self.assertEqual(get_site_fingerprint(), self.site_fingerprint)
+
 	def test_defaults_match_rate_card(self):
 		settings = frappe.new_doc("CAD Quote Settings")
 		for field in fields(RateCard):
@@ -47,9 +55,21 @@ class TestCADQuoteSettings(IntegrationTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			settings.save()
 
+	def test_cleared_rate_is_refused(self):
+		settings = frappe.new_doc("CAD Quote Settings")
+		settings.setup_charge = None
+		with self.assertRaises(ValueError):
+			settings.as_rate_card()
+
+	def test_zero_rate_is_allowed(self):
+		settings = frappe.new_doc("CAD Quote Settings")
+		settings.setup_charge = 0
+		self.assertEqual(settings.as_rate_card().setup_charge, 0.0)
+
 	def test_parse_quantities(self):
 		self.assertEqual(parse_quantities(" 1, 5 ,10,25,50 "), [1, 5, 10, 25, 50])
-		for junk in ("", "1,,5", "1,a", "0,5", "-1", "2.5", "5,5"):
+		self.assertEqual(parse_quantities("10,1"), [10, 1])
+		for junk in ("", "1,,5", "1,a", "0,5", "-1", "2.5", "5,5", "\u0661"):
 			with self.subTest(junk=junk), self.assertRaises(ValueError):
 				parse_quantities(junk)
 

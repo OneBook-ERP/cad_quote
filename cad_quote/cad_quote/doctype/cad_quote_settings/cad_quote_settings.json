@@ -52,13 +52,15 @@
    "default": "260",
    "fieldname": "material_rate",
    "fieldtype": "Currency",
-   "label": "Material Rate (per kg)"
+   "label": "Material Rate (per kg)",
+   "reqd": 1
   },
   {
    "default": "110",
    "fieldname": "scrap_rate",
    "fieldtype": "Currency",
-   "label": "Scrap Credit (per kg)"
+   "label": "Scrap Credit (per kg)",
+   "reqd": 1
   },
   {
    "fieldname": "material_column",
@@ -69,13 +71,15 @@
    "fieldname": "density_g_cc",
    "fieldtype": "Float",
    "label": "Density (g/cc)",
-   "precision": "3"
+   "precision": "3",
+   "reqd": 1
   },
   {
    "default": "10",
    "fieldname": "blank_margin_mm",
    "fieldtype": "Float",
-   "label": "Blank Margin (mm)"
+   "label": "Blank Margin (mm)",
+   "reqd": 1
   },
   {
    "fieldname": "process_section",
@@ -86,31 +90,36 @@
    "default": "15",
    "fieldname": "laser_rate_thick",
    "fieldtype": "Currency",
-   "label": "Laser Rate Thick (per m)"
+   "label": "Laser Rate Thick (per m)",
+   "reqd": 1
   },
   {
    "default": "12",
    "fieldname": "laser_rate_thin",
    "fieldtype": "Currency",
-   "label": "Laser Rate Thin (per m)"
+   "label": "Laser Rate Thin (per m)",
+   "reqd": 1
   },
   {
    "default": "1.5",
    "fieldname": "thick_threshold_mm",
    "fieldtype": "Float",
-   "label": "Thick Above (mm)"
+   "label": "Thick Above (mm)",
+   "reqd": 1
   },
   {
    "default": "2",
    "fieldname": "pierce_charge",
    "fieldtype": "Currency",
-   "label": "Pierce Charge"
+   "label": "Pierce Charge",
+   "reqd": 1
   },
   {
    "default": "15",
    "fieldname": "bend_charge",
    "fieldtype": "Currency",
-   "label": "Bend Charge"
+   "label": "Bend Charge",
+   "reqd": 1
   },
   {
    "fieldname": "process_column",
@@ -120,25 +129,29 @@
    "default": "10",
    "fieldname": "deburr_charge",
    "fieldtype": "Currency",
-   "label": "Deburr Charge (per part)"
+   "label": "Deburr Charge (per part)",
+   "reqd": 1
   },
   {
    "default": "200",
    "fieldname": "setup_charge",
    "fieldtype": "Currency",
-   "label": "Setup Charge (per part number)"
+   "label": "Setup Charge (per part number)",
+   "reqd": 1
   },
   {
    "default": "1.2",
    "fieldname": "weld_rate_per_mm",
    "fieldtype": "Currency",
-   "label": "TIG Weld Rate (per mm)"
+   "label": "TIG Weld Rate (per mm)",
+   "reqd": 1
   },
   {
    "default": "150",
    "fieldname": "pickling_charge",
    "fieldtype": "Currency",
-   "label": "Pickling Charge (per assembly)"
+   "label": "Pickling Charge (per assembly)",
+   "reqd": 1
   },
   {
    "fieldname": "markup_section",
@@ -151,7 +164,8 @@
    "fieldname": "packing_pct",
    "fieldtype": "Float",
    "label": "Packing Share",
-   "precision": "4"
+   "precision": "4",
+   "reqd": 1
   },
   {
    "default": "0.1",
@@ -159,7 +173,8 @@
    "fieldname": "overhead_pct",
    "fieldtype": "Float",
    "label": "Overhead Share",
-   "precision": "4"
+   "precision": "4",
+   "reqd": 1
   },
   {
    "default": "0.25",
@@ -167,7 +182,8 @@
    "fieldname": "profit_pct",
    "fieldtype": "Float",
    "label": "Profit Share",
-   "precision": "4"
+   "precision": "4",
+   "reqd": 1
   },
   {
    "fieldname": "markup_column",
@@ -185,7 +201,8 @@
    "default": "5",
    "fieldname": "round_to",
    "fieldtype": "Currency",
-   "label": "Round Up To"
+   "label": "Round Up To",
+   "reqd": 1
   },
   {
    "fieldname": "quotation_section",
@@ -215,13 +232,14 @@
    "fieldname": "cad_density_g_cc",
    "fieldtype": "Float",
    "label": "CAD Density for Mass Match (g/cc)",
-   "precision": "3"
+   "precision": "3",
+   "reqd": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-02 10:00:00.000000",
+ "modified": "2026-12-02 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "CAD Quote",
  "name": "CAD Quote Settings",
