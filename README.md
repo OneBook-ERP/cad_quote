@@ -1,33 +1,145 @@
-### CAD Quote
+## CAD Quote
 
-CAD-to-quotation for sheet-metal parts
+CAD Quote turns a customer's sheet-metal drawing PDF and STEP model (optionally a DXF) into a draft ERPNext Quotation. It works in five steps:
 
-### Installation
+1. Read the bill of materials and part sheets from the PDF.
+2. Measure each part in the STEP file: thickness, blank, cut length, pierces, bends and weld length.
+3. Price every quantity break with the rate card in **CAD Quote Settings**.
+4. Let a person review the result.
+5. Create the Items, BOMs and one draft Quotation.
 
-You can install this app using the [bench](https://github.com/frappe/bench) CLI:
+After that, the standard ERPNext flow (Quotation → Sales Order → Delivery Note → Sales Invoice) continues unchanged.
 
-```bash
-cd $PATH_TO_YOUR_BENCH
-bench get-app $URL_OF_THIS_REPO --branch develop
-bench install-app cad_quote
-```
-
-### Contributing
-
-This app uses `pre-commit` for code formatting and linting. Please [install pre-commit](https://pre-commit.com/#installation) and enable it for this repository:
+### Install on a site
 
 ```bash
-cd apps/cad_quote
-pre-commit install
+pilot -b <bench> install-app <site> cad_quote
+pilot -b <bench> frappe --site <site> migrate
 ```
 
-Pre-commit is configured to use the following tools for checking and formatting your code:
+Install and migrate create the custom fields and seed data (raw-material sheet Items, Workstations, Operations). Both steps are idempotent. Parsing runs as a background job on the `long` queue, so the bench workers must be running (`pilot -b <bench> start`).
 
-- ruff
-- eslint
-- prettier
-- pyupgrade
+### Settings to fill before first use
+
+Open **CAD Quote Settings** and check the rate card: material, scrap, laser, pierce, bend, deburr, setup, weld, pickling, packing, overhead and profit. Two fields have no default and are owner decisions:
+
+- **Default HSN Code**: the HSN/SAC code put on the generated Items. On sites whose GST Settings validate HSN codes, the Item/BOM build is refused until this is set, or until the assembly Item Group has one.
+- **Sales Taxes Template**: the taxes applied to the draft Quotation. When it is blank, the Quotation gets no taxes and the request shows `NO_TAX_TEMPLATE`.
+
+Rate changes apply to new runs and to **Reprice**. Each request keeps the rates it used in `rate_card_snapshot`.
+
+### Operator workflow
+
+1. **Create** a CAD Quote Request:
+   - Pick the Customer (and the Opportunity, if there is one).
+   - Quantities are comma separated, e.g. `1,5,10,25,50`. The first one is the quoted quantity.
+2. **Attach** each assembly's PDF and STEP (and DXF) as rows in the Files table. Files that share an **assembly key** form one assembly:
+   - The key is prefilled from the file name.
+   - Each key may have one PDF, one STEP and one DXF. Extension case is ignored.
+   - A key must not contain `/`, `\` or `..`.
+3. **Generate**:
+   - The status moves Queued → Processing → Ready for Review or Failed, and the form reloads when the job finishes.
+   - Generate rebuilds the assemblies, parts and flags tables, and keeps your overrides.
+4. **Review**:
+   - Check the colour-coded review flags (red error, orange warn, grey info), the Quantity Breaks summary and the part rows.
+   - Type overrides into the `… Override` cells. Blank means the derived value is used; a value wins and is recorded.
+   - Saving an override reprices immediately.
+   - Weld length is an estimate until you enter a **Weld Override** on the assembly.
+5. **Reprice** prices again with the current CAD Quote Settings, without re-reading the files.
+6. **Create Quotation** (after a confirm dialog) builds the Items and BOMs and creates or refreshes the draft Quotation:
+   - Quotation lines generated from this request are refreshed.
+   - Lines you added yourself are kept.
+   - The Quotation is never submitted or sent.
+7. **Open Quotation** and continue in ERPNext as usual.
+
+A few cases behave differently:
+
+- **Error flags** block pricing and quoting. Fix the files and Generate again; Reprice cannot clear error flags.
+- **A stuck request.** A request left in Queued or Processing for 15 minutes shows **Generate Again**.
+- **Overrides from an earlier revision.** These are not applied to a new revision of the part; the request raises `OVERRIDE_REVISION_CHANGED` instead. Remove them with **Actions → Clear Old Override**.
+
+### Review flags
+
+| Code | Severity | Raised by | Meaning |
+|---|---|---|---|
+| `MISSING_STEP` | error | engine | Assembly has no STEP file, so part inputs cannot be derived. |
+| `UNMATCHED_SOLID` | error | engine | A STEP solid matches no BOM part by mass. |
+| `UNMATCHED_PART` | error | engine | A BOM part matches no STEP solid. |
+| `UNSUPPORTED_BOM_QUANTITY` | error | engine | BOM row quantity is not 1; v1 cannot price it. |
+| `UNSUPPORTED_MATERIAL` | error | engine | Part material is not the rate card material. |
+| `UNSUPPORTED_GEOMETRY` | error | engine | The solid is not a constant-thickness sheet-metal part. |
+| `NON_FINITE_VALUE` | error | engine | A derived value (or the weld estimate) is not a finite number. |
+| `COST_INPUT_INVALID` | error | engine | The part inputs cannot be costed (e.g. net weight above the gross blank). |
+| `WELD_ESTIMATED` | warn | engine | Weld length is a contact-edge estimate. Enter a weld override and Reprice. |
+| `BLANK_ESTIMATED` | warn | engine | Blank length or width is estimated, not measured. |
+| `CUT_ESTIMATED` | warn | engine | Cut length is estimated, not measured. |
+| `MATCHED_BY_ELIMINATION` | warn | engine | The part had no part-sheet weight and was matched to the one leftover solid. |
+| `DUPLICATE_SHARED_SETUP` | warn | engine | Geometrically identical parts share one setup. Confirm they are not mirror/hand parts. |
+| `DXF_UNREADABLE` | warn | engine | The DXF could not be read and was ignored. |
+| `DXF_NOT_FLAT` | info | engine | The DXF is drawing views, not a flat pattern, and was not used. |
+| `WEIGHT_FROM_STEP` | info | engine | No part sheet in the PDF; net weight comes from the STEP volume. |
+| `OVERRIDE_APPLIED` | info | request | An override replaced a derived value. Both values are shown. |
+| `OVERRIDE_REVISION_CHANGED` | warn | request | Overrides recorded for another revision were not applied. Re-enter them or clear the old ones. |
+| `HSN_MISSING` | warn | builder | No Default HSN Code. Set HSN/SAC on the Items before invoicing. |
+| `SHEET_ITEM_MISSING` | warn | builder | No raw-material sheet Item exists for a part thickness. |
+| `BOM_NOT_DEFAULT` | warn | builder | An Item keeps its hand-made default BOM, so the generated BOM is not the default. |
+| `BOM_REPLACED` | warn | builder | A BOM built by another request was replaced. |
+| `NO_TAX_TEMPLATE` | warn | builder | No Sales Taxes Template, so the Quotation taxes were not set. |
+| `PREVIOUS_REVISION_QUOTED` | info | builder | Another revision of the drawing was quoted before. Shows that rate and the change. |
+
+Builder flags are dropped on each Reprice and raised again by the next Create Quotation.
+
+### v1 limits
+
+- Sheet metal only (laser cut, press brake, TIG weld), in the one material set in Settings (SS304).
+- BOM child quantity must be 1. Anything else is refused with `UNSUPPORTED_BOM_QUANTITY`.
+- Weld length is always an estimate (`WELD_ESTIMATED`) until an override is entered.
+- Duplicate parts are found by geometry, and mirror/hand parts may look identical. Always check `DUPLICATE_SHARED_SETUP`.
+- Files are grouped by assembly key, and a DXF is used only when it is a flat pattern.
+
+### Source of truth (for maintainers and LLMs)
+
+- `cad_quote/engine/` is framework-free and must never import `frappe`. It does the parsing, measurement and pricing:
+  - `drawing_pdf.py`: PDF title block, BOM and part sheets.
+  - `step_reader.py`: STEP solids and BOM matching.
+  - `sheet_metal.py`, `sheet_faces.py`, `sheet_flat.py`: thickness, bends, pierces, cut length and blank.
+  - `assembly.py`: duplicates and the weld estimate.
+  - `dxf_reader.py`: DXF flat patterns.
+  - `costing.py`: rate card pricing and quantity tiers.
+  - `pipeline.py`: one assembly end to end.
+  - `models.py`: dataclasses, including `Flag`.
+- `cad_quote/cad_quote/doctype/cad_quote_request/` is the main object in the Frappe layer:
+  - The controller's whitelisted `generate()`, `reprice()`, `create_quotation()` and `clear_stored_override()` are the only server entry points the form (`cad_quote_request.js`) calls.
+  - `cad_quote_request_list.js` sets the status colours.
+- `cad_quote/jobs.py` has `run_request`, the background job. It always ends in Ready for Review or Failed and publishes the realtime event `cad_quote_request_update`.
+- `cad_quote/quote_request/` holds the request helpers:
+  - `files.py`: file rows and assembly keys.
+  - `analysis.py`: engine calls.
+  - `rows.py`: row mapping and flags.
+  - `overrides.py`: the override store, the single owner of overrides across re-runs.
+- `cad_quote/builders/` holds the Item, BOM and Quotation builders:
+  - `build.py`, `items.py`, `boms.py`: Items and BOMs.
+  - `quotation.py`, `drafts.py`: the draft Quotation.
+  - `revisions.py`: previous-revision lookup.
+  - `rendering.py`: the tier table in `Quotation.cq_tier_table`.
+- `cad_quote/setup/` holds the custom fields (`custom_fields.py`) and seed data (`seed.py`). `CAD Quote Settings` is the rate card.
+- The engine owns price. Items are non-stock, and BOM row rates and Quotation rates come from the request.
+
+### Tests
+
+```bash
+cd apps/cad_quote && ../../env/bin/python -m pytest tests/engine -q
+CI=1 pilot -b <bench> frappe --site <site> run-tests --app cad_quote
+cd apps/cad_quote && ../../env/bin/ruff check .
+```
+
+Test hygiene rules:
+
+- Every test module in a DocType folder sets `IGNORE_TEST_RECORD_DEPENDENCIES = ERPNEXT_LINK_DEPENDENCIES` (see `cad_quote/tests/base.py`). Without it, ERPNext commits `_Test` companies, fiscal years and precision settings into the site.
+- Tests create only `CQ-TEST`/`CQTEST` records and delete them, including files on disk.
+- Tests never save System Settings, Stock Settings, Fiscal Years or the real CAD Quote Settings. They patch these instead.
+- After a run, the site keeps its Fiscal Year and Company counts and its precision settings.
 
 ### License
 
-mit
+MIT

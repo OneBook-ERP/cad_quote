@@ -54,7 +54,7 @@
    "read_only": 1
   },
   {
-   "description": "Blank = use the estimated length",
+   "description": "Leave blank to use the derived value; a value here wins and is recorded (estimated weld length otherwise)",
    "fieldname": "weld_override",
    "fieldtype": "Data",
    "in_list_view": 1,
@@ -113,7 +113,7 @@
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-12-02 23:00:00.000000",
+ "modified": "2026-12-02 23:30:00.000000",
  "modified_by": "Administrator",
  "module": "CAD Quote",
  "name": "CAD Quote Assembly",

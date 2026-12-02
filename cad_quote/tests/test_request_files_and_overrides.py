@@ -46,6 +46,22 @@ class TestRequestFiles(RequestTestCase):
 			request.save()
 		self.assertIn("rows 1 and 2", str(context.exception))
 
+	def test_same_key_with_other_extension_case_is_refused(self):
+		request = self.make_request(["CA147-180-031-000B.PDF"])
+		lower = self.attach(request, "CA147-180-031-000B.pdf", get_other_content("x.PDF"))
+		self.assertTrue(lower.file_url.endswith(".pdf"), lower.file_url)
+		request.files[1].assembly_key = request.files[0].assembly_key
+		with self.assertRaisesRegex(frappe.ValidationError, "rows 1 and 2"):
+			request.save()
+
+	def test_unsafe_assembly_keys_are_refused(self):
+		request = self.make_request(["CA147-180-031-000B.PDF"])
+		for key in ("../CA147", "CA147/031", "CA147\\031", "..", " CA147", "CA147 "):
+			request.reload()
+			request.files[0].assembly_key = key
+			with self.assertRaisesRegex(frappe.ValidationError, "File row 1: assembly key"):
+				request.save()
+
 	def test_file_of_another_document_is_refused(self):
 		request = self.make_request([])
 		other = self.make_request([])

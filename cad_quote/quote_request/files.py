@@ -4,6 +4,7 @@ import frappe
 
 FILE_KINDS = {".pdf": "PDF", ".step": "STEP", ".stp": "STEP", ".dxf": "DXF"}
 CONTENT_HASH_SUFFIX_LENGTH = 6
+FORBIDDEN_KEY_TEXT = ("/", "\\", "..")
 
 
 def get_file_doc(request, file_url: str):
@@ -30,22 +31,36 @@ def get_default_assembly_key(file_doc) -> str:
 
 def get_staged_name(row) -> str:
 	"""Name the engine groups by: assembly key plus the file's extension."""
-	return f"{row.assembly_key.strip()}{Path(row.file).suffix}"
+	return f"{row.assembly_key}{Path(row.file).suffix}"
+
+
+def validate_assembly_key(row):
+	"""Refuse a key that is empty, padded with spaces or could act as a path."""
+	key = row.assembly_key or ""
+	if not key:
+		raise ValueError(f"File row {row.idx}: assembly key is empty")
+	if key != key.strip():
+		raise ValueError(f"File row {row.idx}: assembly key {key!r} starts or ends with a space")
+	if any(text in key for text in FORBIDDEN_KEY_TEXT):
+		raise ValueError(f"File row {row.idx}: assembly key {key!r} must not contain /, \\ or ..")
 
 
 def set_file_rows(request):
-	"""Kind and default assembly key per file row; a repeated key and extension raises ValueError."""
+	"""Kind and default assembly key per file row; a repeated key and kind raises ValueError."""
 	seen = {}
 	for row in request.files:
-		row.kind = FILE_KINDS.get(Path(row.file or "").suffix.lower(), "Other")
+		suffix = Path(row.file or "").suffix.lower()
+		row.kind = FILE_KINDS.get(suffix, "Other")
 		if not (row.assembly_key or "").strip():
 			row.assembly_key = get_default_assembly_key(get_file_doc(request, row.file))
-		staged_name = get_staged_name(row)
-		if staged_name in seen:
+		validate_assembly_key(row)
+		slot = (row.assembly_key, suffix if row.kind == "Other" else row.kind)
+		if slot in seen:
 			raise ValueError(
-				f"File rows {seen[staged_name]} and {row.idx} are both {staged_name}; change one assembly key"
+				f"File rows {seen[slot]} and {row.idx} are both {slot[1]} files of assembly "
+				f"{row.assembly_key}; change one assembly key"
 			)
-		seen[staged_name] = row.idx
+		seen[slot] = row.idx
 
 
 def get_file_paths(request) -> dict[str, Path]:

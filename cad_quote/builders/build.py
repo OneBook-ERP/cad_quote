@@ -11,7 +11,12 @@ from cad_quote.builders.items import (
 )
 from cad_quote.engine.models import Flag
 from cad_quote.jobs import commit_outside_tests
-from cad_quote.quote_request.rows import BUILDER_FLAGS, get_flag_row, get_part_input
+from cad_quote.quote_request.rows import (
+	BUILDER_FLAGS,
+	get_error_flag_summary,
+	get_flag_row,
+	get_part_input,
+)
 
 DOCTYPE = "CAD Quote Request"
 
@@ -46,7 +51,7 @@ def validate_buildable(request):
 			),
 			frappe.ValidationError,
 		)
-	summary = request.get_error_flag_summary()
+	summary = get_error_flag_summary(request.review_flags)
 	if summary:
 		frappe.throw(summary, frappe.ValidationError)
 	unpriced = [row.drawing_number for row in request.assemblies if not row.unit_price]

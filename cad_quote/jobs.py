@@ -11,6 +11,7 @@ from cad_quote.quote_request.files import get_file_paths
 DOCTYPE = "CAD Quote Request"
 SAVEPOINT = "cad_quote_run_request"
 RESULT_TABLES = ("CAD Quote Assembly", "CAD Quote Part", "CAD Quote Flag")
+UPDATE_EVENT = "cad_quote_request_update"
 
 
 def run_request(request_name: str):
@@ -25,6 +26,7 @@ def run_request(request_name: str):
 	except Exception as error:
 		rollback_to_savepoint()
 		fail_request(request_name, f"Unexpected error: {error}")
+		publish_status(request_name, "Failed")
 		commit_outside_tests()
 		raise
 
@@ -46,6 +48,7 @@ def process_request(request_name: str):
 		request.set_result(card)
 	request.generated_on = now_datetime()
 	request.save()
+	publish_status(request_name, request.status)
 
 
 def analyze_request(request, card: RateCard) -> tuple[dict[str, AssemblyAnalysis] | None, str | None]:
@@ -58,7 +61,19 @@ def analyze_request(request, card: RateCard) -> tuple[dict[str, AssemblyAnalysis
 
 def set_processing(request_name: str):
 	frappe.get_doc(DOCTYPE, request_name, for_update=True).db_set({"status": "Processing", "error": None})
+	publish_status(request_name, "Processing")
 	commit_outside_tests()
+
+
+def publish_status(request_name: str, status: str):
+	"""Tell open forms of the request its new status once the transaction commits."""
+	frappe.publish_realtime(
+		UPDATE_EVENT,
+		{"name": request_name, "status": status},
+		doctype=DOCTYPE,
+		docname=request_name,
+		after_commit=True,
+	)
 
 
 def rollback_to_savepoint():

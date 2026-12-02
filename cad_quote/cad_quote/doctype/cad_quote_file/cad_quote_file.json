@@ -26,7 +26,7 @@
    "read_only": 1
   },
   {
-   "description": "Files sharing a key form one assembly; prefilled from the uploaded file name",
+   "description": "Files sharing a key form one assembly (one PDF, STEP and DXF each); prefilled from the uploaded file name; no /, \\ or ..",
    "fieldname": "assembly_key",
    "fieldtype": "Data",
    "in_list_view": 1,
@@ -36,7 +36,7 @@
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-12-02 21:00:00.000000",
+ "modified": "2026-12-02 23:30:00.000000",
  "modified_by": "Administrator",
  "module": "CAD Quote",
  "name": "CAD Quote File",

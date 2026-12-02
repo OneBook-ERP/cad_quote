@@ -1,5 +1,6 @@
 import json
 import math
+from collections import defaultdict
 
 from cad_quote.engine.models import AssemblyAnalysis, Flag, PartInput
 
@@ -100,6 +101,23 @@ def get_flag_row(flag: Flag, assembly: str | None) -> dict:
 		"part_number": flag.part_number,
 		"assembly": assembly,
 	}
+
+
+def get_override_flag_row(assembly: str, part_number: str | None, label: str, derived, override) -> dict:
+	message = f"{label} overridden: derived {derived}, used {override}"
+	return get_flag_row(Flag("OVERRIDE_APPLIED", "info", message, part_number), assembly)
+
+
+def get_error_flag_summary(flags) -> str:
+	"""One line per assembly listing its error flag codes; empty when none."""
+	codes = defaultdict(set)
+	for row in flags:
+		if row.severity == "error":
+			codes[row.assembly].add(row.code)
+	return "; ".join(
+		f"{assembly}: refused to price; error flags: {', '.join(sorted(found))}"
+		for assembly, found in codes.items()
+	)
 
 
 def get_engine_confidence(row) -> dict:

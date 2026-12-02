@@ -53,3 +53,13 @@ def get_override_store(previous: dict, parts, assemblies) -> dict:
 		"parts": get_part_store(previous["parts"], parts),
 		"welds": get_weld_store(previous["welds"], assemblies),
 	}
+
+
+def remove_part_override(text: str | None, part_number: str, revision: str) -> str:
+	"""Store text without the part's overrides recorded for revision; raises ValueError when there are none."""
+	store = load_overrides(text)
+	recorded = store["parts"].get(part_number)
+	if not recorded or recorded["revision"] != revision:
+		raise ValueError(f"No overrides are recorded for {part_number} revision {revision}")
+	del store["parts"][part_number]
+	return dump_overrides(store)

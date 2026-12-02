@@ -1,5 +1,4 @@
 import json
-from collections import defaultdict
 from dataclasses import asdict
 from datetime import timedelta
 
@@ -20,13 +19,20 @@ from cad_quote.engine.costing import AssemblyRequest, price_tiers
 from cad_quote.engine.models import AssemblyAnalysis, Flag, RateCard
 from cad_quote.engine.pipeline import flag_duplicate_groups
 from cad_quote.quote_request.files import set_file_rows
-from cad_quote.quote_request.overrides import dump_overrides, get_override_store, load_overrides
+from cad_quote.quote_request.overrides import (
+	dump_overrides,
+	get_override_store,
+	load_overrides,
+	remove_part_override,
+)
 from cad_quote.quote_request.rows import (
 	BUILDER_FLAGS,
 	PART_INPUTS,
 	get_assembly_row,
 	get_engine_confidence,
+	get_error_flag_summary,
 	get_flag_row,
+	get_override_flag_row,
 	get_part_input,
 	get_part_override,
 	get_part_row,
@@ -125,6 +131,10 @@ class CADQuoteRequest(Document):
 			frappe.throw(
 				_("There are no part rows to price; generate the request first."), frappe.ValidationError
 			)
+		summary = get_error_flag_summary(self.review_flags)
+		if summary:
+			message = _("Reprice cannot clear error flags; fix the files and click Generate. {0}")
+			frappe.throw(message.format(summary), frappe.ValidationError)
 		self.set_effective_values()
 		self.set_result(get_rate_card(), raise_price_errors=True)
 		self.save()
@@ -135,6 +145,18 @@ class CADQuoteRequest(Document):
 		name = create_quotation(self)
 		self.reload()
 		return name
+
+	@frappe.whitelist(methods=["POST"])
+	def clear_stored_override(self, part_number: str, revision: str):
+		"""Forget overrides recorded for another revision of a part, with its OVERRIDE_REVISION_CHANGED flag."""
+		self.check_permission("write")
+		try:
+			self.db_set("overrides", remove_part_override(self.overrides, part_number, revision))
+		except ValueError as error:
+			frappe.throw(str(error), frappe.ValidationError)
+		stale = ("OVERRIDE_REVISION_CHANGED", part_number)
+		self.set("review_flags", [row for row in self.review_flags if (row.code, row.part_number) != stale])
+		self.save()
 
 	def rebuild(self, analyses: dict[str, AssemblyAnalysis]):
 		"""Replace assemblies, parts and flags with fresh analysis rows and re-apply recorded overrides."""
@@ -192,8 +214,11 @@ class CADQuoteRequest(Document):
 			row.weld_length_mm = row.weld_estimated_length if override is None else override
 			row.weld_confidence = "manual" if override is not None else get_engine_confidence(row)["weld"]
 			if override is not None:
-				self.add_override_flag(
-					row.drawing_number, None, "weld length", row.weld_estimated_length, override
+				self.append(
+					"review_flags",
+					get_override_flag_row(
+						row.drawing_number, None, "weld length", row.weld_estimated_length, override
+					),
 				)
 
 	def set_part_confidence(self, row):
@@ -202,31 +227,8 @@ class CADQuoteRequest(Document):
 			override = get_part_override(row, field)
 			row.set(f"{field}_confidence", "manual" if override is not None else engine_confidence[field])
 			if override is not None:
-				self.add_override_flag(row.assembly, row.part_number, field, row.get(field), override)
-
-	def add_override_flag(self, assembly: str, part_number: str | None, label: str, derived, override):
-		message = f"{label} overridden: derived {derived}, used {override}"
-		self.append(
-			"review_flags",
-			{
-				"code": "OVERRIDE_APPLIED",
-				"severity": "info",
-				"message": message,
-				"part_number": part_number,
-				"assembly": assembly,
-			},
-		)
-
-	def get_error_flag_summary(self) -> str:
-		"""One line per assembly listing its error flag codes; empty when none."""
-		codes = defaultdict(set)
-		for row in self.review_flags:
-			if row.severity == "error":
-				codes[row.assembly].add(row.code)
-		return "; ".join(
-			f"{assembly}: refused to price; error flags: {', '.join(sorted(found))}"
-			for assembly, found in codes.items()
-		)
+				flag = get_override_flag_row(row.assembly, row.part_number, field, row.get(field), override)
+				self.append("review_flags", flag)
 
 	def get_pricing_request(self) -> AssemblyRequest:
 		"""Engine request from the stored rows, in assembly row order."""
@@ -262,7 +264,7 @@ class CADQuoteRequest(Document):
 
 	def set_result(self, card: RateCard, raise_price_errors: bool = False):
 		"""Ready for Review with prices, or Failed when error flags or the inputs refuse a price."""
-		summary = self.get_error_flag_summary()
+		summary = get_error_flag_summary(self.review_flags)
 		if summary:
 			self.mark_failed(summary)
 			return
