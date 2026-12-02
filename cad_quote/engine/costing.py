@@ -16,16 +16,21 @@ def _require_quantity(quantity: int) -> None:
 		raise ValueError(f"quantity must be at least 1, got {quantity!r}")
 
 
-def cost_part(part: PartInput, card: RateCard, batch_quantity: int = 1, charge_setup: bool = True) -> PartCost:
-	"""Cost one part; setup is spread over the batch or skipped when already paid."""
-	_require_quantity(batch_quantity)
-	gross_kg = (
+def get_gross_kg(part: PartInput, card: RateCard) -> float:
+	"""Weight of the rectangular blank, margin included."""
+	return (
 		(part.blank_length_mm + card.blank_margin_mm)
 		* (part.blank_width_mm + card.blank_margin_mm)
 		* part.thickness_mm
 		* card.density_g_cc
 		/ 1e6
 	)
+
+
+def cost_part(part: PartInput, card: RateCard, batch_quantity: int = 1, charge_setup: bool = True) -> PartCost:
+	"""Cost one part; setup is spread over the batch or skipped when already paid."""
+	_require_quantity(batch_quantity)
+	gross_kg = get_gross_kg(part, card)
 	net_kg = part.net_weight_g / 1000
 	scrap_kg = gross_kg - net_kg
 	if scrap_kg < -SCRAP_TOLERANCE_KG:

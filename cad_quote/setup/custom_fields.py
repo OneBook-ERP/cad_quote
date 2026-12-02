@@ -39,6 +39,26 @@ CUSTOM_FIELDS = {
 			"insert_after": "cq_geometry_hash",
 		},
 	],
+	"BOM": [
+		{
+			"fieldname": "cq_content_hash",
+			"fieldtype": "Data",
+			"label": "CAD Quote Content Hash",
+			"insert_after": "uom",
+			"read_only": 1,
+			"no_copy": 1,
+			"search_index": 1,
+		},
+		{
+			"fieldname": "cq_request",
+			"fieldtype": "Link",
+			"label": "CAD Quote Request",
+			"options": "CAD Quote Request",
+			"insert_after": "cq_content_hash",
+			"read_only": 1,
+			"no_copy": 1,
+		},
+	],
 	"Quotation Item": [
 		{
 			"fieldname": "cq_review_flags",

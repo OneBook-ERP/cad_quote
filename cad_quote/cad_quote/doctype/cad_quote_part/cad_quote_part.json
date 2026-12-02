@@ -34,6 +34,7 @@
   "bends_confidence",
   "bends_override",
   "part_cost",
+  "item_code",
   "engine_confidence"
  ],
  "fields": [
@@ -223,6 +224,13 @@
    "read_only": 1
   },
   {
+   "fieldname": "item_code",
+   "fieldtype": "Link",
+   "label": "Item",
+   "options": "Item",
+   "read_only": 1
+  },
+  {
    "fieldname": "engine_confidence",
    "fieldtype": "Code",
    "hidden": 1,
@@ -234,7 +242,7 @@
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-12-02 21:00:00.000000",
+ "modified": "2026-12-02 23:00:00.000000",
  "modified_by": "Administrator",
  "module": "CAD Quote",
  "name": "CAD Quote Part",

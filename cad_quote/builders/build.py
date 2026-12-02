@@ -1,0 +1,105 @@
+import frappe
+from frappe import _
+
+from cad_quote.builders.boms import cancel_stale_assembly_boms, get_missing_sheet_items, upsert_bom
+from cad_quote.builders.items import get_default_hsn_code, is_hsn_required, upsert_item
+from cad_quote.engine.models import Flag
+from cad_quote.jobs import commit_outside_tests
+from cad_quote.quote_request.rows import get_flag_row, get_part_input
+
+DOCTYPE = "CAD Quote Request"
+BUILDER_FLAGS = ("HSN_MISSING", "SHEET_ITEM_MISSING")
+
+
+def build_items_and_boms(request) -> dict[str, str]:
+	"""Create or reuse the Items and submitted BOMs of a priced request under a row lock.
+
+	Returns part number or drawing number → Item code and writes the codes and BOMs back on the rows.
+	"""
+	request = frappe.get_doc(DOCTYPE, request.name, for_update=True)
+	request.set("review_flags", [row for row in request.review_flags if row.code not in BUILDER_FLAGS])
+	validate_buildable(request)
+	check_sheet_items(request)
+	item_codes = upsert_items(request, get_hsn_code(request))
+	cancel_stale_assembly_boms(request)
+	for row in request.assemblies:
+		row.bom_no = upsert_bom(request, row)
+	request.save()
+	return item_codes
+
+
+def validate_buildable(request):
+	"""Only a priced request without error flags may build Items and BOMs."""
+	if request.status != "Ready for Review":
+		frappe.throw(
+			_("{0} is {1}; only a request Ready for Review can build Items and BOMs.").format(
+				request.name, _(request.status)
+			),
+			frappe.ValidationError,
+		)
+	summary = request.get_error_flag_summary()
+	if summary:
+		frappe.throw(summary, frappe.ValidationError)
+	unpriced = [row.drawing_number for row in request.assemblies if not row.unit_price]
+	if unpriced or not request.assemblies:
+		frappe.throw(
+			_("Price every assembly before building Items and BOMs: {0}").format(", ".join(unpriced)),
+			frappe.ValidationError,
+		)
+
+
+def check_sheet_items(request):
+	"""Refuse a thickness without a raw-material Item and keep an error flag for each part."""
+	missing = get_missing_sheet_items(request)
+	if not missing:
+		return
+	assemblies = {row.part_number: row.assembly for row in request.parts}
+	for part_number, item_code in missing.items():
+		message = f"no raw-material Item {item_code}; create it or correct the thickness"
+		flag = Flag("SHEET_ITEM_MISSING", "error", message, part_number)
+		request.append("review_flags", get_flag_row(flag, assemblies[part_number]))
+	request.save()
+	commit_outside_tests()
+	frappe.throw(
+		_("Create the raw-material Items {0} or correct the part thickness.").format(
+			", ".join(sorted(set(missing.values())))
+		),
+		frappe.ValidationError,
+	)
+
+
+def get_hsn_code(request) -> str | None:
+	"""The settings HSN code; blank warns on the request unless GST Settings require one."""
+	code = get_default_hsn_code()
+	if code:
+		return code
+	if is_hsn_required():
+		frappe.throw(
+			_(
+				"Set Default HSN Code in CAD Quote Settings; GST Settings require an HSN/SAC code on sales items."
+			),
+			frappe.ValidationError,
+		)
+	message = "no Default HSN Code in CAD Quote Settings; set the HSN/SAC code on the Items before invoicing"
+	request.append("review_flags", get_flag_row(Flag("HSN_MISSING", "warn", message), None))
+	return None
+
+
+def upsert_items(request, hsn_code: str | None) -> dict[str, str]:
+	item_codes = {}
+	for row in request.parts:
+		row.item_code = upsert_item(
+			row.part_number,
+			row.revision,
+			row.description,
+			row.geometry_hash or None,
+			get_part_input(row).thickness_mm,
+			hsn_code=hsn_code,
+		)
+		item_codes[row.part_number] = row.item_code
+	for row in request.assemblies:
+		row.item_code = upsert_item(
+			row.drawing_number, row.revision, row.description, None, None, is_assembly=True, hsn_code=hsn_code
+		)
+		item_codes[row.drawing_number] = row.item_code
+	return item_codes

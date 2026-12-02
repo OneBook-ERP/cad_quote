@@ -32,6 +32,7 @@
   "quotation_section",
   "sales_taxes_template",
   "default_quantities",
+  "default_hsn_code",
   "quotation_column",
   "cad_density_g_cc"
  ],
@@ -224,6 +225,12 @@
    "reqd": 1
   },
   {
+   "description": "HSN/SAC code set on the Items the builder creates; blank adds an HSN_MISSING review flag.",
+   "fieldname": "default_hsn_code",
+   "fieldtype": "Data",
+   "label": "Default HSN Code"
+  },
+  {
    "fieldname": "quotation_column",
    "fieldtype": "Column Break"
   },
@@ -239,7 +246,7 @@
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-02 20:00:00.000000",
+ "modified": "2026-12-02 23:00:00.000000",
  "modified_by": "Administrator",
  "module": "CAD Quote",
  "name": "CAD Quote Settings",
