@@ -1,0 +1,75 @@
+import frappe
+from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+CUSTOM_FIELDS = {
+	"Item": [
+		{
+			"fieldname": "cq_section",
+			"fieldtype": "Section Break",
+			"label": "CAD Quote",
+			"insert_after": "opening_stock",
+			"collapsible": 1,
+		},
+		{
+			"fieldname": "cq_drawing_no",
+			"fieldtype": "Data",
+			"label": "Drawing No",
+			"insert_after": "cq_section",
+			"search_index": 1,
+		},
+		{
+			"fieldname": "cq_revision",
+			"fieldtype": "Data",
+			"label": "Revision",
+			"insert_after": "cq_drawing_no",
+		},
+		{"fieldname": "cq_column", "fieldtype": "Column Break", "insert_after": "cq_revision"},
+		{
+			"fieldname": "cq_geometry_hash",
+			"fieldtype": "Data",
+			"label": "Geometry Hash",
+			"insert_after": "cq_column",
+			"read_only": 1,
+			"search_index": 1,
+		},
+		{
+			"fieldname": "cq_thickness",
+			"fieldtype": "Float",
+			"label": "Thickness (mm)",
+			"insert_after": "cq_geometry_hash",
+		},
+	],
+	"Quotation Item": [
+		{
+			"fieldname": "cq_review_flags",
+			"fieldtype": "Small Text",
+			"label": "CAD Review Flags",
+			"insert_after": "description",
+			"read_only": 1,
+		},
+		{
+			"fieldname": "cq_request",
+			"fieldtype": "Link",
+			"label": "CAD Quote Request",
+			"options": "CAD Quote Request",
+			"insert_after": "cq_review_flags",
+			"read_only": 1,
+		},
+	],
+}
+
+
+def create_cad_quote_custom_fields():
+	"""Create or update the app's custom fields; Link fields wait until their target DocType exists."""
+	create_custom_fields(get_ready_custom_fields(), update=True)
+
+
+def get_ready_custom_fields() -> dict[str, list[dict]]:
+	return {
+		doctype: [field for field in custom_fields if is_link_target_ready(field)]
+		for doctype, custom_fields in CUSTOM_FIELDS.items()
+	}
+
+
+def is_link_target_ready(field: dict) -> bool:
+	return field["fieldtype"] != "Link" or bool(frappe.db.exists("DocType", field["options"]))

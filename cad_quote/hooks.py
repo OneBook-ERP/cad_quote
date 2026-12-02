@@ -96,7 +96,8 @@ app_license = "mit"
 # ------------
 
 # before_install = "cad_quote.install.before_install"
-# after_install = "cad_quote.install.after_install"
+after_install = "cad_quote.install.after_install"
+after_migrate = "cad_quote.install.after_migrate"
 
 # Uninstallation
 # ------------
