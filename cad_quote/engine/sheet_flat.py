@@ -126,18 +126,33 @@ def get_fold_chains(planes: list[PlaneFace], bends: list[Bend], thickness: float
 	return chains
 
 
+@dataclass(frozen=True)
+class FlatPattern:
+	"""Developed mid-plane outline points and bend-axis directions, all in the largest face's plane."""
+
+	points: list[Vector]
+	bend_axes: list[Vector]
+
+
+def _laid_flat_axis(chain: list[Fold]) -> Vector:
+	fold, rest = chain[0], chain[1:]
+	start = _lay_flat(fold.parent_tangent, rest)
+	return subtract(_lay_flat(add_scaled(fold.parent_tangent, fold.axis, 1.0), rest), start)
+
+
 def unfold_sheet(
 	planes: list[PlaneFace], bend_groups: list[list[CylinderFace]], thickness: float
-) -> list[Vector] | None:
-	"""Mid-plane outline points of every sheet face laid into the largest face's plane, or None if one is unreachable."""
+) -> FlatPattern | None:
+	"""Lay every sheet face and bend axis into the largest face's plane, or None if a face is unreachable."""
 	chains = get_fold_chains(planes, [get_bend(group) for group in bend_groups], thickness)
 	if len(chains) < len(planes):
 		return None
-	return [
+	points = [
 		_lay_flat(add_scaled(point, plane.normal, -thickness / 2), chains[index])
 		for index, plane in enumerate(planes)
 		for point in plane.outline
 	]
+	return FlatPattern(points, [_laid_flat_axis(chain) for chain in chains.values() if chain])
 
 
 def _turn(origin: Point2D, first: Point2D, second: Point2D) -> float:
@@ -157,18 +172,21 @@ def get_convex_hull(points: list[Point2D]) -> list[Point2D]:
 	return lower[:-1] + upper[:-1]
 
 
-def get_minimum_rectangle(points: list[Point2D]) -> tuple[float, float]:
-	"""Long and short side of the smallest-area rectangle around the points; one side lies on a hull edge."""
+def get_rectangle(points: list[Point2D], angle: float) -> tuple[float, float]:
+	"""Sides of the enclosing rectangle whose first side runs at angle (radians)."""
+	along = [x * math.cos(angle) + y * math.sin(angle) for x, y in points]
+	across = [y * math.cos(angle) - x * math.sin(angle) for x, y in points]
+	return max(along) - min(along), max(across) - min(across)
+
+
+def get_minimum_rectangle(points: list[Point2D], angles: list[float] | None = None) -> tuple[float, float]:
+	"""Long and short side of the smallest-area rectangle among the angles; default: every hull-edge angle."""
 	hull = get_convex_hull(points)
-	best_area, best = math.inf, (0.0, 0.0)
-	for start, end in zip(hull, hull[1:] + hull[:1], strict=True):
-		angle = math.atan2(end[1] - start[1], end[0] - start[0])
-		along = [x * math.cos(angle) + y * math.sin(angle) for x, y in hull]
-		across = [y * math.cos(angle) - x * math.sin(angle) for x, y in hull]
-		sides = (max(along) - min(along), max(across) - min(across))
-		if sides[0] * sides[1] < best_area:
-			best_area, best = sides[0] * sides[1], sides
-	return max(best), min(best)
+	if angles is None:
+		edges = zip(hull, hull[1:] + hull[:1], strict=True)
+		angles = [math.atan2(end[1] - start[1], end[0] - start[0]) for start, end in edges]
+	sides = min((get_rectangle(hull, angle) for angle in angles), key=lambda pair: pair[0] * pair[1])
+	return max(sides), min(sides)
 
 
 def _plane_axes(normal: Vector) -> tuple[Vector, Vector]:
@@ -178,15 +196,31 @@ def _plane_axes(normal: Vector) -> tuple[Vector, Vector]:
 	return first, cross(normal, first)
 
 
+@dataclass(frozen=True)
+class Blank:
+	length: float
+	width: float
+	source: str
+
+
 def estimate_blank(
 	planes: list[PlaneFace], bend_groups: list[list[CylinderFace]], thickness: float
-) -> tuple[float, float] | None:
-	"""Long and short side of the developed outline's smallest rectangle, or None if the sheet cannot unfold."""
-	points = unfold_sheet(planes, bend_groups, thickness)
-	if points is None:
+) -> Blank | None:
+	"""Developed-outline rectangle aligned to a bend axis (smallest of those candidates), or the smallest
+	enclosing rectangle when there are no bends; None if the sheet cannot unfold."""
+	pattern = unfold_sheet(planes, bend_groups, thickness)
+	if pattern is None:
 		return None
 	first, second = _plane_axes(max(planes, key=lambda plane: plane.area).normal)
-	return get_minimum_rectangle([(dot(point, first), dot(point, second)) for point in points])
+	points = [(dot(point, first), dot(point, second)) for point in pattern.points]
+	unfold = f"STEP: mid-plane unfold with K-factor {K_FACTOR}"
+	if not pattern.bend_axes:
+		return Blank(*get_minimum_rectangle(points), f"{unfold}; no bends: smallest enclosing rectangle")
+	angles = [math.atan2(dot(axis, second), dot(axis, first)) for axis in pattern.bend_axes]
+	return Blank(
+		*get_minimum_rectangle(points, angles),
+		f"{unfold}; rectangle aligned to a bend axis, smallest of the candidates",
+	)
 
 
 def estimate_cut_length(
@@ -204,7 +238,6 @@ def estimate_flat_features(
 	blank = estimate_blank(planes, bend_groups, thickness)
 	if blank is None:
 		return None
-	blank_source = f"STEP: mid-plane unfold with K-factor {K_FACTOR}, smallest enclosing rectangle"
 	return {
 		"cut_length_mm": Derived(
 			round(estimate_cut_length(solid, planes, bend_groups, thickness), 1),
@@ -214,6 +247,6 @@ def estimate_flat_features(
 		"flat_area_mm2": Derived(
 			round(solid.volume_mm3 / thickness, 1), "estimated", "STEP: volume ÷ thickness"
 		),
-		"blank_length_mm": Derived(round(blank[0], 2), "estimated", blank_source),
-		"blank_width_mm": Derived(round(blank[1], 2), "estimated", blank_source),
+		"blank_length_mm": Derived(round(blank.length, 2), "estimated", blank.source),
+		"blank_width_mm": Derived(round(blank.width, 2), "estimated", blank.source),
 	}

@@ -76,6 +76,25 @@ def test_blank_is_orientation_independent():
 	result = analyze_sheet_metal(solid_facts_from_shape(shape))
 	assert result.blank_length_mm.value == pytest.approx(L_BRACKET_LENGTH, abs=0.01)
 	assert result.blank_width_mm.value == pytest.approx(30, abs=0.01)
+	assert "aligned to a bend axis" in result.blank_length_mm.source
+
+
+def test_chute_blank_is_aligned_to_bends(ca147_features):
+	part = next(part for part in ca147_features if short_part_number(part) == "040-003")
+	result = ca147_features[part]
+	golden = PARTS["040-003"]
+	blank_area = result.blank_length_mm.value * result.blank_width_mm.value
+	assert blank_area == pytest.approx(golden.flat_length * golden.flat_width, rel=0.03)
+
+
+def test_flat_plate_without_bends_uses_smallest_rectangle():
+	turn = gp_Trsf()
+	turn.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), math.radians(30))
+	shape = BRepBuilderAPI_Transform(plate(), turn, True).Shape()
+	result = analyze_sheet_metal(solid_facts_from_shape(shape))
+	assert result.blank_length_mm.value == pytest.approx(100, abs=0.01)
+	assert result.blank_width_mm.value == pytest.approx(80, abs=0.01)
+	assert "no bends: smallest enclosing rectangle" in result.blank_length_mm.source
 
 
 def test_unsupported_part_has_no_flat_estimates():
