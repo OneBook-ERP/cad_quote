@@ -84,6 +84,7 @@ CUSTOM_FIELDS = {
 			"options": "CAD Quote Request",
 			"insert_after": "cq_review_flags",
 			"read_only": 1,
+			"search_index": 1,
 		},
 	],
 }

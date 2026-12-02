@@ -36,7 +36,8 @@ PARTY_FIELDS = (
 def create_quotation(request) -> str:
 	"""Gate, build Items and BOMs, then create or refresh the draft Quotation, all in one transaction.
 
-	Errors propagate so Frappe rolls the whole request back; nothing here commits.
+	Lock order: request row, Quotation lookup, Items, BOMs. The request row lock comes first and
+	serialises clicks on one request. Errors propagate so Frappe rolls everything back; nothing commits.
 	"""
 	for doctype, permission in REQUIRED_PERMISSIONS:
 		if not frappe.has_permission(doctype, permission):
@@ -46,6 +47,7 @@ def create_quotation(request) -> str:
 				),
 				frappe.PermissionError,
 			)
+	request = frappe.get_doc(DOCTYPE, request.name, for_update=True)
 	request.check_permission("write")
 	validate_buildable(request)
 	find_draft_quotation(request)

@@ -18,6 +18,18 @@ class TestQuotationGuards(QuotationTestCase):
 		self.assertEqual((field.fieldtype, field.options, field.read_only), ("Link", "Quotation", 1))
 		field = frappe.get_meta("Quotation").get_field("cq_tier_table")
 		self.assertEqual((field.fieldtype, field.read_only, field.print_hide), ("Text Editor", 1, 0))
+		self.assertEqual(frappe.get_meta("Quotation Item").get_field("cq_request").search_index, 1)
+		self.assertTrue(frappe.db.has_index("tabQuotation Item", "cq_request_index"))
+
+	def test_request_row_is_locked_before_the_quotation_lookup(self):
+		request = self.run_test_request()
+		with patch.object(frappe.db, "sql", wraps=frappe.db.sql) as sql:
+			request.create_quotation()
+		locks = [str(call.args[0]).lower() for call in sql.call_args_list]
+		locks = [query for query in locks if "for update" in query]
+		self.assertIn("`tabcad quote request`", locks[0])
+		first_quotation_lock = next(index for index, query in enumerate(locks) if "`tabquotation`" in query)
+		self.assertGreater(first_quotation_lock, 0)
 
 	def test_returned_request_carries_the_link(self):
 		request = self.run_test_request()
