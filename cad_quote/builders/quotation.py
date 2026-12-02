@@ -10,6 +10,7 @@ from cad_quote.builders.rendering import get_flag_text, get_tier_table
 from cad_quote.builders.revisions import get_previous_revision_flag
 from cad_quote.builders.taxes import get_tax_decision
 from cad_quote.engine.models import Flag
+from cad_quote.quote_request.files import validate_files_unchanged
 from cad_quote.quote_request.rows import QUOTATION_FLAGS, get_flag_row
 
 DOCTYPE = "CAD Quote Request"
@@ -83,6 +84,7 @@ def upsert_quotation(request) -> str:
 
 
 def validate_quotable(request):
+	validate_files_unchanged(request)
 	unbuilt = [
 		row.drawing_number for row in request.assemblies if not row.item_code or not row.quoted_unit_price
 	]

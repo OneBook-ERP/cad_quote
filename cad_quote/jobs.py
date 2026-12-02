@@ -6,7 +6,7 @@ from frappe.utils import now_datetime
 from cad_quote.cad_quote.doctype.cad_quote_settings.cad_quote_settings import get_rate_card
 from cad_quote.engine.models import AssemblyAnalysis, RateCard
 from cad_quote.quote_request.analysis import EXPECTED_ERRORS, analyze_files, get_assembly_files
-from cad_quote.quote_request.files import get_file_paths
+from cad_quote.quote_request.files import get_file_paths, get_files_digest, set_files_digest
 
 DOCTYPE = "CAD Quote Request"
 SAVEPOINT = "cad_quote_run_request"
@@ -35,7 +35,8 @@ def process_request(request_name: str):
 	"""Parse without holding the row lock, then lock, re-check the status and write the result."""
 	card = get_rate_card()
 	started = time.monotonic()
-	analyses, error = analyze_request(frappe.get_doc(DOCTYPE, request_name), card)
+	snapshot = frappe.get_doc(DOCTYPE, request_name)
+	analyses, error = analyze_request(snapshot, card)
 	request = frappe.get_doc(DOCTYPE, request_name, for_update=True)
 	if request.status != "Processing":
 		frappe.logger("cad_quote").warning(f"{request_name}: status is {request.status}; result dropped")
@@ -47,6 +48,7 @@ def process_request(request_name: str):
 		request.parse_seconds = time.monotonic() - started
 		request.set_result(card)
 	request.generated_on = now_datetime()
+	set_files_digest(request, get_files_digest(snapshot))
 	request.save()
 	publish_status(request_name, request.status)
 

@@ -18,7 +18,7 @@ from cad_quote.engine.assembly import find_duplicate_groups
 from cad_quote.engine.costing import AssemblyRequest, price_tiers
 from cad_quote.engine.models import AssemblyAnalysis, Flag, RateCard
 from cad_quote.engine.pipeline import flag_duplicate_groups
-from cad_quote.quote_request.files import set_file_rows
+from cad_quote.quote_request.files import has_files_changed, set_file_rows, validate_files_unchanged
 from cad_quote.quote_request.overrides import (
 	apply_part_store,
 	dump_overrides,
@@ -62,6 +62,9 @@ class CADQuoteRequest(Document):
 		if self.needs_reprice(overrides_changed):
 			self.set_effective_values()
 			self.set_result(get_rate_card(), raise_price_errors=True)
+
+	def onload(self):
+		self.set_onload("files_changed", has_files_changed(self))
 
 	def validate_overrides(self):
 		for row in self.parts:
@@ -140,6 +143,7 @@ class CADQuoteRequest(Document):
 			frappe.throw(
 				_("There are no part rows to price; generate the request first."), frappe.ValidationError
 			)
+		validate_files_unchanged(self)
 		summary = get_error_flag_summary(self.review_flags)
 		if summary:
 			message = _("Reprice cannot clear error flags; fix the files and click Generate. {0}")

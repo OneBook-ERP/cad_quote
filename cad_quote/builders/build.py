@@ -21,6 +21,7 @@ from cad_quote.builders.items import (
 )
 from cad_quote.engine.models import Flag
 from cad_quote.jobs import commit_outside_tests
+from cad_quote.quote_request.files import validate_files_unchanged
 from cad_quote.quote_request.rows import (
 	BUILDER_FLAGS,
 	get_error_flag_summary,
@@ -63,6 +64,7 @@ def validate_buildable(request):
 			),
 			frappe.ValidationError,
 		)
+	validate_files_unchanged(request)
 	summary = get_error_flag_summary(request.review_flags)
 	if summary:
 		frappe.throw(summary, frappe.ValidationError)
