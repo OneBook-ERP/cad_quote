@@ -12,7 +12,7 @@ QUOTATION = "cad_quote.builders.quotation"
 TAX_TEMPLATE_TITLE = "Output GST In-state"
 REJECTION_CHUTE = f"{TEST_PREFIX}CA147-180-031-000"
 WORKBOOK_WELDS = {OK_CHUTE: 320, REJECTION_CHUTE: 136}
-START_MARKER = "<!-- cq-tiers:start -->"
+MANUAL_ITEM = f"{TEST_PREFIX}FREIGHT"
 
 
 class QuotationTestCase(ItemBomTestCase):
@@ -64,7 +64,26 @@ def get_engine_prices(request, card, welds: dict[str, float] | None = None) -> d
 
 
 def get_line_rates(quotation) -> dict[str, float]:
-	return {line.item_code.rsplit("-", 1)[0]: line.rate for line in quotation.items}
+	"""Rate of each owned line by drawing number."""
+	return {line.item_code.rsplit("-", 1)[0]: line.rate for line in quotation.items if line.cq_request}
+
+
+def make_manual_item() -> str:
+	"""A hand-made sales Item for lines the user adds to a draft."""
+	if not frappe.db.exists("Item", MANUAL_ITEM):
+		frappe.get_doc(
+			{
+				"doctype": "Item",
+				"item_code": MANUAL_ITEM,
+				"item_name": MANUAL_ITEM,
+				"item_group": "All Item Groups",
+				"stock_uom": "Nos",
+				"is_stock_item": 0,
+				"is_sales_item": 1,
+				"gst_hsn_code": HSN_CODE,
+			}
+		).insert()
+	return MANUAL_ITEM
 
 
 def make_submitted_quotation(customer: str, revision: str, rate: float) -> str:

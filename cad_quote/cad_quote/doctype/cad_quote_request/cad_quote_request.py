@@ -132,7 +132,9 @@ class CADQuoteRequest(Document):
 	@frappe.whitelist(methods=["POST"])
 	def create_quotation(self) -> str:
 		"""Build Items and BOMs and create or refresh the draft Quotation; returns its name."""
-		return create_quotation(self)
+		name = create_quotation(self)
+		self.reload()
+		return name
 
 	def rebuild(self, analyses: dict[str, AssemblyAnalysis]):
 		"""Replace assemblies, parts and flags with fresh analysis rows and re-apply recorded overrides."""

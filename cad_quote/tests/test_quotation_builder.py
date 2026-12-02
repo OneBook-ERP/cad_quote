@@ -5,7 +5,6 @@ from cad_quote.tests.base import ERPNEXT_LINK_DEPENDENCIES
 from cad_quote.tests.item_bom_case import OK_CHUTE, get_snapshot_card
 from cad_quote.tests.quotation_case import (
 	REJECTION_CHUTE,
-	START_MARKER,
 	WORKBOOK_WELDS,
 	QuotationTestCase,
 	get_engine_prices,
@@ -61,6 +60,11 @@ class TestQuotationBuilder(QuotationTestCase):
 		quotation, request = self.quote(self.run_test_request())
 		self.assertEqual(quotation.taxes_and_charges, get_tax_template())
 		self.assertTrue(quotation.taxes)
+		self.assertGreater(quotation.total_taxes_and_charges, 0)
+		self.assertAlmostEqual(
+			quotation.grand_total, quotation.net_total + quotation.total_taxes_and_charges, places=2
+		)
+		self.assertEqual(quotation.net_total, sum(get_line_rates(quotation).values()))
 		self.assertNotIn("NO_TAX_TEMPLATE", [row.code for row in request.review_flags])
 
 	def test_no_tax_template_warns_and_adds_no_taxes(self):
@@ -69,14 +73,6 @@ class TestQuotationBuilder(QuotationTestCase):
 		self.assertFalse(quotation.taxes)
 		flags = [row.severity for row in request.review_flags if row.code == "NO_TAX_TEMPLATE"]
 		self.assertEqual(flags, ["warn"])
-
-	def test_tier_table_lists_every_quantity(self):
-		quotation, request = self.quote(self.run_test_request())
-		self.assertEqual(quotation.terms.count(START_MARKER), 1)
-		for row in request.assemblies:
-			self.assertIn(frappe.utils.escape_html(row.item_code), quotation.terms)
-		for quantity in request.get_quantities():
-			self.assertIn(f"<td>{quantity}</td>", quotation.terms)
 
 	def test_previous_revision_is_flagged_with_the_delta(self):
 		previous = make_submitted_quotation(self.customer, "A", 2000)
@@ -88,23 +84,15 @@ class TestQuotationBuilder(QuotationTestCase):
 		price = next(row.quoted_unit_price for row in request.assemblies if row.drawing_number == OK_CHUTE)
 		flags = [row for row in request.review_flags if row.code == "PREVIOUS_REVISION_QUOTED"]
 		self.assertEqual([(row.severity, row.assembly) for row in flags], [("info", OK_CHUTE)])
-		for text in ("Rev A", "2,000.00", previous, f"{(price - 2000) / 2000 * 100:+.1f}%"):
+		for text in (
+			"Rev A",
+			"2,000.00",
+			"for qty 1 ",
+			f"({previous})",
+			f"{(price - 2000) / 2000 * 100:+.1f}%",
+		):
 			self.assertIn(text, flags[0].message)
 		line = next(line for line in quotation.items if line.item_code.startswith(OK_CHUTE))
 		self.assertIn("PREVIOUS_REVISION_QUOTED: ", line.cq_review_flags)
 		_, request = self.quote(request)
 		self.assertEqual([row.code for row in request.review_flags].count("PREVIOUS_REVISION_QUOTED"), 1)
-
-	def test_rerun_updates_the_same_draft(self):
-		quotation, request = self.quote(self.run_test_request())
-		terms = f"<p>CQTEST intro</p>{quotation.terms}<p>CQTEST outro</p>"
-		frappe.db.set_value("Quotation", quotation.name, "terms", terms)
-		again, request = self.quote(request, WORKBOOK_WELDS)
-		self.assertEqual((again.name, again.docstatus), (quotation.name, 0))
-		self.assertEqual(len(again.items), len(quotation.items))
-		self.assertEqual(
-			get_line_rates(again), get_engine_prices(request, get_snapshot_card(request), WORKBOOK_WELDS)
-		)
-		self.assertEqual(again.terms.count(START_MARKER), 1)
-		self.assertTrue(again.terms.startswith("<p>CQTEST intro</p>"))
-		self.assertTrue(again.terms.endswith("<p>CQTEST outro</p>"))

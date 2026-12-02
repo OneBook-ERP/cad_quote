@@ -1,17 +1,36 @@
 import erpnext
 import frappe
 from frappe import _
-from frappe.utils import today
+from frappe.utils import add_days, cint, getdate, today
 
 from cad_quote.builders.build import build_items_and_boms, validate_buildable
+from cad_quote.builders.drafts import find_draft_quotation
+from cad_quote.builders.rendering import get_flag_text, get_tier_table
 from cad_quote.builders.revisions import get_previous_revision_flag
-from cad_quote.builders.terms import get_flag_text, get_tier_table, replace_tier_table
 from cad_quote.engine.models import Flag
 from cad_quote.quote_request.rows import QUOTATION_FLAGS, get_flag_row
 
 DOCTYPE = "CAD Quote Request"
-PRICE_LIST = "Standard Selling"
+FALLBACK_PRICE_LIST = "Standard Selling"
 UOM = "Nos"
+REQUIRED_PERMISSIONS = (
+	("Quotation", "create"),
+	("Quotation", "write"),
+	("Item", "create"),
+	("Item", "write"),
+	("BOM", "create"),
+	("BOM", "submit"),
+)
+PARTY_FIELDS = (
+	"customer_address",
+	"address_display",
+	"shipping_address_name",
+	"shipping_address",
+	"contact_person",
+	"contact_display",
+	"contact_email",
+	"contact_mobile",
+)
 
 
 def create_quotation(request) -> str:
@@ -19,9 +38,14 @@ def create_quotation(request) -> str:
 
 	Errors propagate so Frappe rolls the whole request back; nothing here commits.
 	"""
-	for permission in ("create", "write"):
-		if not frappe.has_permission("Quotation", permission):
-			frappe.throw(_("Not permitted to {0} Quotations").format(_(permission)), frappe.PermissionError)
+	for doctype, permission in REQUIRED_PERMISSIONS:
+		if not frappe.has_permission(doctype, permission):
+			frappe.throw(
+				_("You need {0} permission on {1} to create a Quotation from this request.").format(
+					_(permission), _(doctype)
+				),
+				frappe.PermissionError,
+			)
 	request.check_permission("write")
 	validate_buildable(request)
 	find_draft_quotation(request)
@@ -32,7 +56,10 @@ def create_quotation(request) -> str:
 def upsert_quotation(request) -> str:
 	"""The request's one draft Quotation, created or refreshed from the built rows; never submitted.
 
-	Writes the quotation back-link and the NO_TAX_TEMPLATE / PREVIOUS_REVISION_QUOTED flags on the request.
+	Lines whose cq_request is this request are owned: their qty, rate, price list rate, UOM and flags are
+	overwritten (discounts and margins cleared); lines of gone assemblies are removed. Other lines, the
+	terms and the remaining header fields are left as the user set them. Writes the quotation back-link
+	and the NO_TAX_TEMPLATE / PREVIOUS_REVISION_QUOTED flags on the request.
 	"""
 	request = frappe.get_doc(DOCTYPE, request.name, for_update=True)
 	validate_quotable(request)
@@ -43,7 +70,7 @@ def upsert_quotation(request) -> str:
 	set_quotation_header(quotation, request)
 	set_quotation_items(quotation, request)
 	set_quotation_taxes(quotation, request)
-	quotation.terms = replace_tier_table(quotation.terms, get_tier_table(request.assemblies))
+	quotation.cq_tier_table = get_tier_table(request.assemblies)
 	save_quotation(quotation, request)
 	request.quotation = quotation.name
 	request.save()
@@ -61,28 +88,6 @@ def validate_quotable(request):
 		)
 
 
-def find_draft_quotation(request) -> str | None:
-	"""The linked Quotation, else a draft with a line of this request; a submitted or cancelled link is refused."""
-	if request.quotation and frappe.db.exists("Quotation", request.quotation):
-		docstatus = frappe.db.get_value("Quotation", request.quotation, "docstatus", for_update=True)
-		if docstatus != 0:
-			state = _("submitted") if docstatus == 1 else _("cancelled")
-			frappe.throw(
-				_("Quotation {0} is already {1}; cancel/amend it manually or create a new request.").format(
-					request.quotation, state
-				),
-				frappe.ValidationError,
-			)
-		return request.quotation
-	parents = frappe.get_all(
-		"Quotation Item", {"cq_request": request.name, "parenttype": "Quotation"}, pluck="parent"
-	)
-	drafts = frappe.get_all(
-		"Quotation", {"name": ["in", parents or [""]], "docstatus": 0}, pluck="name", order_by="creation desc"
-	)
-	return drafts[0] if drafts else None
-
-
 def add_previous_revision_flags(request, quotation_name: str | None):
 	for row in request.assemblies:
 		flag = get_previous_revision_flag(row, quotation_name)
@@ -94,30 +99,58 @@ def set_quotation_header(quotation, request):
 	company = erpnext.get_default_company()
 	if not company:
 		frappe.throw(_("Set a default Company before creating Quotations"))
-	price_list = frappe.db.get_value("Price List", {"name": PRICE_LIST, "selling": 1, "enabled": 1})
-	if not price_list:
-		frappe.throw(_("Enable the selling Price List {0}").format(PRICE_LIST))
+	if quotation.party_name and quotation.party_name != request.customer:
+		quotation.update(dict.fromkeys(PARTY_FIELDS))
 	quotation.update(
 		{
 			"quotation_to": "Customer",
 			"party_name": request.customer,
 			"company": company,
 			"currency": frappe.get_cached_value("Company", company, "default_currency"),
-			"selling_price_list": price_list,
+			"selling_price_list": get_selling_price_list(),
 			"transaction_date": today(),
 			"order_type": "Sales",
 			"ignore_pricing_rule": 1,
 		}
 	)
+	if request.opportunity:
+		quotation.opportunity = request.opportunity
+	set_valid_till(quotation)
+
+
+def get_selling_price_list() -> str:
+	"""Selling Settings' default list, else Standard Selling; it must be an enabled selling list."""
+	for name in (frappe.db.get_single_value("Selling Settings", "selling_price_list"), FALLBACK_PRICE_LIST):
+		if name and frappe.db.get_value("Price List", {"name": name, "selling": 1, "enabled": 1}):
+			return name
+	frappe.throw(_("Set an enabled selling Price List in Selling Settings"))
+
+
+def set_valid_till(quotation):
+	"""Keep a valid_till on or after the new date, else recompute it as ERPNext does for a new Quotation."""
+	if quotation.valid_till and getdate(quotation.valid_till) >= getdate(quotation.transaction_date):
+		return
+	days = get_validity_days()
+	quotation.valid_till = add_days(quotation.transaction_date, days) if days > 0 else None
+
+
+def get_validity_days() -> int:
+	return cint(frappe.db.get_single_value("CRM Settings", "default_valid_till"))
 
 
 def set_quotation_items(quotation, request):
-	"""One line per assembly at the first quantity; rate equals price_list_rate so no margin is derived."""
+	"""Refresh owned lines in place by item code, append new assemblies, drop owned lines of gone ones."""
+	wanted = {row.item_code for row in request.assemblies}
+	owned = {line.item_code: line for line in quotation.items if line.cq_request == request.name}
+	kept = [line for line in quotation.items if line.cq_request != request.name or line.item_code in wanted]
+	quotation.set("items", kept)
 	quantity = request.get_quantities()[0]
-	lines = []
 	for row in request.assemblies:
+		line = owned.get(row.item_code)
+		if line is None:
+			line = quotation.append("items", {})
 		flags = [flag for flag in request.review_flags if flag.assembly == row.drawing_number]
-		lines.append(
+		line.update(
 			{
 				"item_code": row.item_code,
 				"qty": quantity,
@@ -125,18 +158,24 @@ def set_quotation_items(quotation, request):
 				"conversion_factor": 1,
 				"rate": row.quoted_unit_price,
 				"price_list_rate": row.quoted_unit_price,
+				"discount_percentage": 0,
+				"discount_amount": 0,
+				"margin_type": None,
+				"margin_rate_or_amount": 0,
 				"cq_review_flags": get_flag_text(flags),
 				"cq_request": request.name,
 			}
 		)
-	quotation.set("items", lines)
+	for index, line in enumerate(quotation.items, 1):
+		line.idx = index
 
 
 def set_quotation_taxes(quotation, request):
-	"""Taxes from the settings template; without one, no taxes and a warn flag."""
+	"""Taxes from the settings template; without one, existing taxes stay and a warn flag says so."""
 	template = get_sales_taxes_template()
 	if not template:
-		message = "no Sales Taxes and Charges Template in CAD Quote Settings; the Quotation has no taxes"
+		result = "existing taxes left unchanged" if quotation.taxes else "the Quotation has no taxes"
+		message = f"no Sales Taxes and Charges Template in CAD Quote Settings; {result}"
 		request.append("review_flags", get_flag_row(Flag("NO_TAX_TEMPLATE", "warn", message), None))
 		return
 	quotation.taxes_and_charges = template
@@ -145,10 +184,11 @@ def set_quotation_taxes(quotation, request):
 
 
 def save_quotation(quotation, request):
-	"""Insert or save; a validation error keeps its message and names the request."""
+	"""Insert or save; a validation error is thrown once, naming the request and keeping its message."""
 	try:
 		quotation.save()
 	except frappe.ValidationError as error:
+		frappe.clear_messages()
 		frappe.throw(
 			_("{0}: the Quotation could not be created: {1}").format(request.name, error), type(error)
 		)

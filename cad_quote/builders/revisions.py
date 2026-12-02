@@ -8,7 +8,10 @@ from cad_quote.engine.models import Flag
 def find_previous_revision(
 	drawing_no: str, revision: str, exclude_quotation: str | None = None
 ) -> dict | None:
-	"""Latest draft or submitted Quotation line of another revision of the drawing, by date then creation."""
+	"""Latest draft or submitted Quotation line of another revision of the drawing, by date then creation.
+
+	Returns revision, rate, qty, quotation, date and docstatus.
+	"""
 	quotation = frappe.qb.DocType("Quotation")
 	line = frappe.qb.DocType("Quotation Item")
 	item = frappe.qb.DocType("Item")
@@ -21,8 +24,10 @@ def find_previous_revision(
 		.select(
 			item.cq_revision.as_("revision"),
 			line.base_rate.as_("rate"),
+			line.qty,
 			quotation.name.as_("quotation"),
 			quotation.transaction_date.as_("date"),
+			quotation.docstatus,
 		)
 		.where(line.parenttype == "Quotation")
 		.where(quotation.docstatus < 2)
@@ -44,9 +49,10 @@ def get_previous_revision_flag(assembly_row, exclude_quotation: str | None) -> F
 	if not previous:
 		return None
 	price = flt(assembly_row.quoted_unit_price)
+	draft = "draft " if previous["docstatus"] == 0 else ""
 	message = (
-		f"Rev {previous['revision']} quoted at {format_inr(previous['rate'])} on {previous['date']} "
-		f"({previous['quotation']}); this quote {format_inr(price)}"
+		f"Rev {previous['revision']} quoted at {format_inr(previous['rate'])} for qty {previous['qty']:g} "
+		f"on {previous['date']} ({draft}{previous['quotation']}); this quote {format_inr(price)}"
 	)
 	if flt(previous["rate"]):
 		message += f" ({(price - flt(previous['rate'])) / flt(previous['rate']) * 100:+.1f}%)"

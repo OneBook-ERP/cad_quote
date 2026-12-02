@@ -59,6 +59,16 @@ CUSTOM_FIELDS = {
 			"no_copy": 1,
 		},
 	],
+	"Quotation": [
+		{
+			"fieldname": "cq_tier_table",
+			"fieldtype": "Text Editor",
+			"label": "Quantity Breaks",
+			"insert_after": "items",
+			"read_only": 1,
+			"print_hide_if_no_value": 1,
+		},
+	],
 	"Quotation Item": [
 		{
 			"fieldname": "cq_review_flags",
