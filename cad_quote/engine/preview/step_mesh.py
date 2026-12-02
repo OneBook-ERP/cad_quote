@@ -9,10 +9,11 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS
 
 from cad_quote.engine.preview.checks import Deadline, PreviewError, get_checked_path
+from cad_quote.engine.preview.sandbox import run_in_sandbox
 from cad_quote.engine.step_reader import StepReadError, get_sub_shapes, read_step
 
 DEFAULT_MAX_TRIANGLES = 300_000
-DEFAULT_MAX_SECONDS = 30.0
+DEFAULT_MAX_SECONDS = 20.0
 ANGULAR_DEFLECTION = 0.35
 DEFLECTION_PER_DIAGONAL = 0.001
 MIN_DEFLECTION_MM, MAX_DEFLECTION_MM = 0.02, 2.0
@@ -74,10 +75,10 @@ def mesh_solid(shape: Any, deflection: float) -> MeshBuilder:
 	return builder
 
 
-def step_to_mesh(
+def build_step_mesh(
 	path: Path, max_triangles: int = DEFAULT_MAX_TRIANGLES, max_seconds: float = DEFAULT_MAX_SECONDS
 ) -> dict:
-	"""Triangle mesh per STEP solid, indexed as read_step indexes solids, with the overall bounding box."""
+	"""In-process meshing; call it only inside the sandbox (or from tests)."""
 	path = get_checked_path(path)
 	deadline = Deadline(path.name, max_seconds)
 	try:
@@ -100,3 +101,11 @@ def step_to_mesh(
 		"triangles": triangles,
 		"deflection_mm": round(deflection, 3),
 	}
+
+
+def step_to_mesh(
+	path: Path, max_triangles: int = DEFAULT_MAX_TRIANGLES, max_seconds: float = DEFAULT_MAX_SECONDS
+) -> dict:
+	"""Triangle mesh per STEP solid, indexed as read_step indexes solids, with the overall bounding box; sandboxed."""
+	options = {"max_triangles": max_triangles, "max_seconds": max_seconds}
+	return run_in_sandbox("step_mesh", get_checked_path(path), options)

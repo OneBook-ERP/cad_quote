@@ -30,7 +30,7 @@ class Panel {
 			return null;
 		}
 		if (result.error) {
-			this.show_message(result.error, "red");
+			this.show_message(result.error, result.retry ? "yellow" : "red");
 			return null;
 		}
 		return result;
@@ -83,7 +83,10 @@ export class StepPanel extends Panel {
 			return;
 		}
 		this.body.empty();
-		this.viewer = new MeshViewer(this.body.get(0), { on_hover: this.context.on_hover });
+		const { parts, on_hover } = this.context;
+		const hover_solid = (index) =>
+			on_hover(index == null ? null : parts.get(index)?.indexes || [index]);
+		this.viewer = new MeshViewer(this.body.get(0), { on_hover: hover_solid });
 		this.viewer.load(result.mesh, this.context.parts);
 		let is_wireframe = false;
 		this.add_tool(__("Wireframe"), () =>
@@ -98,8 +101,8 @@ export class StepPanel extends Panel {
 		});
 	}
 
-	highlight(index) {
-		this.viewer?.highlight(index);
+	highlight(indexes) {
+		this.viewer?.highlight(indexes);
 	}
 }
 
@@ -131,22 +134,27 @@ export class PdfPanel extends Panel {
 	}
 
 	async render() {
-		const count = this.context.assembly.pages || 1;
+		const first = await this.fetch(0);
+		if (!first) {
+			return;
+		}
+		this.pages.set(0, first.data_uri);
 		this.body.empty();
 		this.viewer = new ImageViewer(this.body.get(0));
-		this.page_select = $(`<select class="form-control input-xs cq-page-select"></select>`)
-			.append(
-				[...Array(count).keys()].map(
-					(page) =>
-						`<option value="${page}">${escape(
-							__("Sheet {0} of {1}", [page + 1, count])
-						)}</option>`
-				)
-			)
-			.on("change", () => this.show_page(Number(this.page_select.val())))
-			.appendTo(this.tools);
+		this.add_page_select(first.pages);
 		add_zoom_tools(this);
 		await this.show_page(0);
+	}
+
+	add_page_select(count) {
+		const options = [...Array(count).keys()].map((page) => {
+			const label = escape(__("Sheet {0} of {1}", [page + 1, count]));
+			return `<option value="${page}">${label}</option>`;
+		});
+		this.page_select = $(`<select class="form-control input-xs cq-page-select"></select>`)
+			.append(options)
+			.on("change", () => this.show_page(Number(this.page_select.val())))
+			.appendTo(this.tools);
 	}
 
 	async show_page(page) {

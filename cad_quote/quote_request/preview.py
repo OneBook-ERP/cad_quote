@@ -4,50 +4,73 @@ from pathlib import Path
 
 import frappe
 from frappe import _
-from frappe.core.doctype.file.utils import get_content_hash
 from frappe.utils import cint
 
-from cad_quote.engine.drawing_pdf import DrawingParseError
-from cad_quote.engine.preview.bom import get_bom_preview
-from cad_quote.engine.preview.checks import MEGABYTE, PreviewError
+from cad_quote.engine.preview.bom import get_drawing_summary
+from cad_quote.engine.preview.checks import MEGABYTE, PreviewError, PreviewLimitError
 from cad_quote.engine.preview.dxf_svg import dxf_to_svg
 from cad_quote.engine.preview.pdf_png import get_pdf_page_count, pdf_page_to_png
 from cad_quote.engine.preview.step_mesh import step_to_mesh
-from cad_quote.engine.step_reader import StepReadError
 from cad_quote.quote_request.files import get_file_doc
+from cad_quote.quote_request.preview_cache import (
+	get_cache_key,
+	get_cached,
+	get_cached_value,
+	get_file_hash,
+	is_not_modified,
+)
 
 DOCTYPE = "CAD Quote Request"
-CACHE_VERSION = "v1"
-CACHE_SECONDS = 7 * 24 * 3600
-PRIVATE_CACHE = "private, max-age=600"
 MAX_PREVIEW_BYTES = 50 * MEGABYTE
 PDF_SCALE = 1.5
-BOM_ERRORS = (PreviewError, DrawingParseError, StepReadError, ValueError)
 
 
 @frappe.whitelist(methods=["GET"])
 def get_preview_manifest(request: str) -> dict:
-	"""Per assembly: its files, PDF page count, BOM rows matched to STEP solids, and review flags."""
+	"""Per assembly: its files and, when already cached, its summary; nothing untrusted is parsed here."""
 	doc = get_readable_request(request)
-	groups = defaultdict(list)
-	for row in doc.files:
-		groups[row.assembly_key].append(row)
-	return {"request": doc.name, "assemblies": [get_assembly_manifest(doc, key, rows) for key, rows in groups.items()]}
+	return {
+		"request": doc.name,
+		"assemblies": [get_assembly_entry(doc, key, rows) for key, rows in get_assembly_rows(doc).items()],
+	}
 
 
 @frappe.whitelist(methods=["GET"])
-def get_preview(request: str, file_url: str, kind: str, page: int = 0) -> dict:
+def get_assembly_summary(request: str, assembly_key: str) -> dict:
+	"""PDF page count, BOM rows matched to STEP solids and review flags of one assembly (built once, cached)."""
+	doc = get_readable_request(request)
+	rows = get_assembly_rows(doc).get(assembly_key)
+	if not rows:
+		frappe.throw(_("{0} is not an assembly of this request").format(assembly_key))
+	files, errors = get_assembly_files(doc, rows)
+	error = errors.get("PDF") or errors.get("STEP") or ("PDF" not in files and _("no drawing PDF"))
+	if error:
+		return {"pages": None, "bom": None, "error": error, "flags": []}
+	summary = get_cached(get_summary_key(files), lambda: build_summary(files))
+	return add_flags(doc, summary)
+
+
+@frappe.whitelist(methods=["GET"])
+def get_preview(request: str, file_url: str, kind: str, page: int = 0) -> dict | None:
 	"""SVG (DXF), PNG page (PDF) or mesh (STEP) of one listed file; a file that cannot be previewed gives error."""
 	doc = get_readable_request(request)
 	file_doc = get_listed_file(doc, file_url, kind)
-	page = cint(page)
-	frappe.local.response_headers["Cache-Control"] = PRIVATE_CACHE
-	path = Path(file_doc.get_full_path())
-	if path.stat().st_size > MAX_PREVIEW_BYTES:
-		size = path.stat().st_size / MEGABYTE
-		return {"error": _("{0}: {1:.1f} MB is larger than the preview limit").format(file_doc.file_name, size)}
-	key = get_cache_key(kind, get_file_hash(file_doc, path), page)
-	return get_cached(key, lambda: build_preview(kind, path, page))
+	path, error = get_local_path(file_doc)
+	if error:
+		return {"error": error}
+	content_hash = get_file_hash(path)
+	page = cint(page) if kind == "PDF" else 0
+	pages = None
+	if kind == "PDF":
+		pages = get_cached(get_cache_key("PAGES", content_hash), lambda: build_page_count(path))
+		if "error" in pages:
+			return pages
+		if not 0 <= page < pages["pages"]:
+			frappe.throw(_("{0} has no page {1}").format(file_doc.file_name, page + 1))
+	key = get_cache_key(kind, content_hash, page)
+	if is_not_modified(key):
+		return None
+	return get_cached(key, lambda: build_preview(kind, path, page, pages))
 
 
 def get_readable_request(name: str):
@@ -55,6 +78,13 @@ def get_readable_request(name: str):
 	if not frappe.has_permission(DOCTYPE, "read", doc):
 		frappe.throw(_("Not permitted to read {0}").format(name), frappe.PermissionError)
 	return doc
+
+
+def get_assembly_rows(request) -> dict[str, list]:
+	groups = defaultdict(list)
+	for row in request.files:
+		groups[row.assembly_key].append(row)
+	return dict(groups)
 
 
 def get_listed_file(request, file_url: str, kind: str):
@@ -70,86 +100,96 @@ def get_listed_file(request, file_url: str, kind: str):
 		frappe.throw(str(error))
 
 
-def get_file_hash(file_doc, path: Path) -> str:
-	return file_doc.content_hash or get_content_hash(path.read_bytes())
+def get_local_path(file_doc) -> tuple[Path | None, str | None]:
+	"""The file on disk, or why it cannot be previewed: remote, missing or above the size limit."""
+	if file_doc.is_remote_file:
+		return None, _("{0} is a remote file; only uploaded files are previewed").format(file_doc.file_name)
+	path = Path(file_doc.get_full_path())
+	if not path.is_file():
+		return None, _("{0} is missing on the server").format(file_doc.file_name)
+	size = path.stat().st_size
+	if size > MAX_PREVIEW_BYTES:
+		return None, _("{0}: {1:.1f} MB is larger than the preview limit").format(file_doc.file_name, size / MEGABYTE)
+	return path, None
 
 
-def get_cache_key(kind: str, content_hash: str, page: int = 0) -> str:
-	return f"cad_quote:preview:{CACHE_VERSION}:{kind}:{content_hash}:{page}"
+def run_preview(build) -> dict:
+	"""Result of a sandboxed preview; time or memory limits are marked `retry` so they are not cached."""
+	try:
+		return build()
+	except PreviewLimitError as error:
+		return {"error": str(error), "retry": True}
+	except PreviewError as error:
+		return {"error": str(error)}
 
 
-def get_cached(key: str, build) -> dict:
-	"""Cached result, else build and cache it; errors are cached too, as the same content fails the same way."""
-	result = frappe.cache.get_value(key)
-	if result is None:
-		result = build()
-		frappe.cache.set_value(key, result, expires_in_sec=CACHE_SECONDS)
-	return result
-
-
-def build_preview(kind: str, path: Path, page: int) -> dict:
+def build_preview(kind: str, path: Path, page: int, pages: dict | None) -> dict:
 	builders = {
 		"DXF": lambda: {"data_uri": get_data_uri("image/svg+xml", dxf_to_svg(path).encode())},
 		"PDF": lambda: {
 			"data_uri": get_data_uri("image/png", pdf_page_to_png(path, page, PDF_SCALE)),
 			"page": page,
-			"pages": get_pdf_page_count(path),
+			"pages": pages["pages"],
 		},
 		"STEP": lambda: {"mesh": step_to_mesh(path)},
 	}
-	try:
-		return builders[kind]()
-	except PreviewError as error:
-		return {"error": str(error)}
+	return run_preview(builders[kind])
+
+
+def build_page_count(path: Path) -> dict:
+	return run_preview(lambda: {"pages": get_pdf_page_count(path)})
 
 
 def get_data_uri(media_type: str, content: bytes) -> str:
 	return f"data:{media_type};base64,{base64.b64encode(content).decode()}"
 
 
-def get_assembly_manifest(request, key: str, rows: list) -> dict:
-	manifest = {"key": key, "files": {}, "pages": None, "bom": None, "error": None, "flags": []}
-	try:
-		file_docs = {row.kind: get_file_doc(request, row.file) for row in rows}
-	except ValueError as error:
-		return {**manifest, "error": str(error)}
-	manifest["files"] = {kind: get_file_entry(file_doc) for kind, file_doc in file_docs.items()}
-	if "PDF" in file_docs:
-		manifest.update(get_drawing_summary(file_docs["PDF"], file_docs.get("STEP")))
-	manifest["flags"] = get_assembly_flags(request, manifest["bom"])
-	return manifest
+def get_assembly_entry(request, key: str, rows: list) -> dict:
+	entry = {"key": key, "files": {}, "summary": None, "error": None}
+	files, errors = get_assembly_files(request, rows)
+	entry["error"] = next(iter(errors.values()), None)
+	entry["files"] = {
+		row.kind: {"file_url": row.file, "file_name": Path(row.file).name} for row in rows if row.kind
+	}
+	if "PDF" in files and not errors.get("STEP"):
+		summary = get_cached_value(get_summary_key(files))
+		entry["summary"] = add_flags(request, summary) if summary else None
+	return entry
 
 
-def get_file_entry(file_doc) -> dict:
-	return {"file_url": file_doc.file_url, "file_name": file_doc.file_name, "file_size": file_doc.file_size}
+def get_assembly_files(request, rows: list) -> tuple[dict, dict]:
+	"""Kind to (File, local path) for rows that can be previewed, and kind to the problem for those that cannot."""
+	files, errors = {}, {}
+	for row in rows:
+		try:
+			file_doc = get_file_doc(request, row.file)
+		except ValueError as error:
+			errors[row.kind] = str(error)
+			continue
+		path, error = get_local_path(file_doc)
+		if error:
+			errors[row.kind] = error
+		else:
+			files[row.kind] = (file_doc, path)
+	return files, errors
 
 
-def get_drawing_summary(pdf_doc, step_doc) -> dict:
-	"""Page count and matched BOM, cached by the PDF and STEP content."""
-	pdf_path = Path(pdf_doc.get_full_path())
-	step_path = Path(step_doc.get_full_path()) if step_doc else None
-	hashes = [get_file_hash(pdf_doc, pdf_path), get_file_hash(step_doc, step_path) if step_doc else "none"]
-	key = get_cache_key("BOM", ":".join(hashes))
-	return get_cached(key, lambda: build_drawing_summary(pdf_path, step_path))
+def get_summary_key(files: dict) -> str:
+	step_hash = get_file_hash(files["STEP"][1]) if "STEP" in files else "none"
+	return get_cache_key("SUMMARY", f"{get_file_hash(files['PDF'][1])}:{step_hash}")
 
 
-def build_drawing_summary(pdf_path: Path, step_path: Path | None) -> dict:
-	try:
-		pages = get_pdf_page_count(pdf_path)
-	except PreviewError as error:
-		return {"error": str(error)}
-	try:
-		return {"pages": pages, "bom": get_bom_preview(pdf_path, step_path)}
-	except BOM_ERRORS as error:
-		return {"pages": pages, "error": _("BOM not read: {0}").format(error)}
+def build_summary(files: dict) -> dict:
+	step_path = files["STEP"][1] if "STEP" in files else None
+	return run_preview(lambda: get_drawing_summary(files["PDF"][1], step_path))
 
 
-def get_assembly_flags(request, bom: dict | None) -> list[dict]:
-	"""Review flags of the assembly's drawing number."""
-	if not bom:
-		return []
-	return [
+def add_flags(request, summary: dict) -> dict:
+	"""Summary plus the request's review flags of the assembly's drawing number."""
+	bom = summary.get("bom")
+	flags = [
 		{"code": row.code, "severity": row.severity, "message": row.message, "part_number": row.part_number}
 		for row in request.review_flags
-		if row.assembly == bom["drawing_number"]
+		if bom and row.assembly == bom["drawing_number"]
 	]
+	return {"pages": None, "bom": None, "error": None, **summary, "flags": flags}

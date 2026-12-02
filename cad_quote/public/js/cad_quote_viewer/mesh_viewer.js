@@ -29,6 +29,11 @@ export class MeshViewer {
 		});
 		this.renderer.setPixelRatio(window.devicePixelRatio);
 		this.canvas = this.renderer.domElement;
+		this.canvas.setAttribute("role", "img");
+		this.canvas.setAttribute(
+			"aria-label",
+			__("3D model; drag to rotate, scroll to zoom, right-drag to pan")
+		);
 		container.appendChild(this.canvas);
 		this.label = $(`<div class="cq-hover-label" hidden></div>`).appendTo(container).get(0);
 
@@ -38,11 +43,16 @@ export class MeshViewer {
 		this.canvas.addEventListener("pointerleave", () => this.set_hovered(null));
 		this.resize_observer = new ResizeObserver(() => this.resize());
 		this.resize_observer.observe(container);
+		this.theme_observer = new MutationObserver(() => this.set_edge_color());
+		this.theme_observer.observe(document.documentElement, {
+			attributes: true,
+			attributeFilter: ["data-theme"],
+		});
 	}
 
 	/** parts: Map of solid index to { label, color }; solids without a part are grey. */
 	load(mesh, parts) {
-		const edge_color = new THREE.Color(get_css_color("--ink-gray-7", "#374151"));
+		const edge_color = get_edge_color();
 		for (const solid of mesh.solids) {
 			const part = parts.get(solid.index);
 			const color = new THREE.Color(part ? part.color : UNMATCHED_COLOR);
@@ -55,11 +65,21 @@ export class MeshViewer {
 		this.fit();
 	}
 
-	highlight(index) {
+	set_edge_color() {
+		const edge_color = get_edge_color();
+		for (const object of this.solids.values()) {
+			object.children.forEach((edges) => edges.material.color.copy(edge_color));
+		}
+		this.draw();
+	}
+
+	/** Highlight the given solid indexes and fade the others; null or [] clears. */
+	highlight(indexes) {
 		const highlight = new THREE.Color(HIGHLIGHT_COLOR);
-		const has_selection = this.solids.has(index);
+		const selected_indexes = new Set(indexes || []);
+		const has_selection = [...selected_indexes].some((index) => this.solids.has(index));
 		for (const [solid_index, object] of this.solids) {
-			const selected = solid_index === index;
+			const selected = selected_indexes.has(solid_index);
 			const material = object.material;
 			material.color.copy(selected ? highlight : object.userData.color);
 			material.transparent = has_selection && !selected;
@@ -144,6 +164,7 @@ export class MeshViewer {
 	destroy() {
 		cancelAnimationFrame(this.frame);
 		this.resize_observer.disconnect();
+		this.theme_observer.disconnect();
 		this.controls.dispose();
 		this.model.traverse((object) => {
 			object.geometry?.dispose();
@@ -174,6 +195,10 @@ function make_solid(solid, color, edge_color) {
 	const edges = new THREE.EdgesGeometry(geometry, EDGE_ANGLE_DEGREES);
 	mesh.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: edge_color })));
 	return mesh;
+}
+
+function get_edge_color() {
+	return new THREE.Color(get_css_color("--ink-gray-7", "#374151"));
 }
 
 export function get_css_color(name, fallback) {

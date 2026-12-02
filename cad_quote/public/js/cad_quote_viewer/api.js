@@ -23,3 +23,10 @@ export function get_preview(request, file_url, kind, page = 0) {
 		page,
 	});
 }
+
+export function get_assembly_summary(request, assembly_key) {
+	return call_get("cad_quote.quote_request.preview.get_assembly_summary", {
+		request,
+		assembly_key,
+	});
+}

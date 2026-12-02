@@ -109,11 +109,11 @@ Rate changes apply to new runs and to **Reprice**. Each request keeps the rates 
 
 The **Preview** tab shows each assembly side by side, so the drawing, the model and the BOM can be checked together. Pick an assembly at the top; its drawing number, revision and review flags are listed under it.
 
-- **3D Model** (STEP): drag to rotate, scroll to zoom, right-drag to pan; **Fit**, **Wireframe** and **Reset**. Each solid matched to a BOM part by mass has its own colour; an unmatched solid is grey. Hovering a solid names its part.
+- **3D Model** (STEP): drag to rotate, scroll to zoom, right-drag to pan; **Fit**, **Wireframe** and **Reset**. Each BOM part matched to a solid (by mass, or by elimination when it is the one part without a part-sheet weight) has its own colour; further copies of a row with quantity above 1 (solids of equal volume) share that colour; an unmatched solid is grey. Hovering a solid names its part.
 - **DXF Drawing** and **Drawing PDF**: drag to pan, scroll or **+**/**−** to zoom, double-click or **Fit** to fit. The PDF has a sheet picker.
-- **BOM** under the panels: hovering a row highlights its solid in the 3D model, and the colour swatch matches the solid.
+- **BOM** under the panels: hovering a row highlights its solids in the 3D model, and the colour swatch matches them.
 
-Files are converted on the server (`cad_quote/engine/preview/`) and cached by the file's content hash, so a second view is instant and a replaced file is converted again. Only files in the request's Files table are shown, only to users who can read the request. Files above 50 MB, drawings above 200,000 entities and models above 300,000 triangles or 30 s are refused with a message in the panel. The tab loads nothing until it is opened, and three.js is loaded only then.
+Each conversion runs in a separate, short-lived Python process (`cad_quote/engine/preview/sandbox.py`): started isolated (`python -I -B`) in an empty temporary directory with a minimal environment, stopped after 25 s wall time, limited to 20 s CPU, 1 MB of written files, 256 open files and, on Linux, 3 GB of address space (macOS does not enforce an address-space limit, so there only the time limits apply). DXF images are never loaded. Results are cached in Redis by the SHA-256 of the file bytes (`preview_cache.py`, `CACHE_VERSION` is bumped whenever a preview's content or shape changes), built once under a lock when several requests ask at the same time, so a second view is instant and a replaced file is converted again; time or memory failures are not cached, so they are tried again. The tab lists the files at once and builds the selected assembly's page count and BOM match only when it is opened. Only files in the request's Files table are shown, only to users who can read the request. Refused with a message in the panel: files above 50 MB (DXF above 20 MB), drawings above 200,000 entities after block references are expanded or with blocks nested deeper than 16 levels, a DXF with nothing in model space (paper-space-only drawings show "nothing to draw"), and models above 300,000 triangles. The tab loads nothing until it is opened, and three.js is loaded only then.
 
 #### Print format
 
@@ -204,11 +204,11 @@ Builder flags are dropped on each Reprice and raised again by the next Create Qu
   - `costing.py`: rate card pricing and quantity tiers.
   - `pipeline.py`: one assembly end to end.
   - `models.py`: dataclasses, including `Flag`.
-  - `preview/`: DXF to SVG, STEP to mesh JSON, PDF page to PNG and the BOM-to-solid match for the Preview tab, each with size and time limits.
+  - `preview/`: DXF to SVG, STEP to mesh JSON, PDF page to PNG and the BOM-to-solid match for the Preview tab. The public functions run in the `sandbox.py` child process; the in-process `render_*`/`build_*` functions are for the child and for tests.
 - `cad_quote/cad_quote/doctype/cad_quote_request/` is the main object in the Frappe layer:
   - The controller's whitelisted `generate()`, `reprice()`, `create_quotation()` and `clear_stored_override()` are the only server entry points the form (`cad_quote_request.js`) calls.
   - `cad_quote_request_upload.js` (loaded through `doctype_js` in `hooks.py`) is the bulk uploader; it only adds `file` rows, and `files.py` derives kind and assembly key on save and owns the files digest (`has_files_changed`) that marks prices stale.
-  - `cad_quote_request_preview.js` (also via `doctype_js`) opens the Preview tab; the viewer itself is `cad_quote/public/js/cad_quote_viewer.bundle.js` and `public/js/cad_quote_viewer/`, loaded with `frappe.require`. Its only server calls are `cad_quote.quote_request.preview.get_preview_manifest` and `get_preview` (GET).
+  - `cad_quote_request_preview.js` (also via `doctype_js`) opens the Preview tab; the viewer itself is `cad_quote/public/js/cad_quote_viewer.bundle.js` and `public/js/cad_quote_viewer/`, loaded with `frappe.require`. Its only server calls are `cad_quote.quote_request.preview.get_preview_manifest`, `get_assembly_summary` and `get_preview` (GET).
   - `cad_quote_request_list.js` sets the status colours.
 - `cad_quote/jobs.py` has `run_request`, the background job. It always ends in Ready for Review or Failed and publishes the realtime event `cad_quote_request_update`.
 - `cad_quote/quote_request/` holds the request helpers:
@@ -216,7 +216,7 @@ Builder flags are dropped on each Reprice and raised again by the next Create Qu
   - `analysis.py`: engine calls.
   - `rows.py`: row mapping and flags.
   - `overrides.py`: the override store, the single owner of overrides across re-runs.
-  - `preview.py`: the Preview tab endpoints (permission, Files-table check, size limit, cache).
+  - `preview.py`: the Preview tab endpoints (permission, Files-table check, size limit); `preview_cache.py`: content-hash cache keys, the build lock and ETag headers.
 - `cad_quote/printing/` holds the print side: `images.py` renders the isometric view (`engine/preview/isometric.py`) and sheet 1 and attaches them to Items; `jinja.py` has the print format's Jinja helpers. The format itself is in `cad_quote/cad_quote/print_format/cad_quote___quotation/` (`.json`, `.html`, `.css`).
 - `cad_quote/builders/` holds the Item, BOM and Quotation builders:
   - `build.py`, `items.py`, `boms.py`: Items and BOMs.

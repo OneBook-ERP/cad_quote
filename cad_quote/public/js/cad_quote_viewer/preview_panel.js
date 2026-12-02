@@ -1,4 +1,4 @@
-import { get_manifest } from "./api";
+import { get_assembly_summary, get_manifest } from "./api";
 import { BomTable } from "./bom_table";
 import { DxfPanel, PdfPanel, StepPanel } from "./panels";
 import { add_styles } from "./styles";
@@ -53,22 +53,14 @@ export class PreviewPanel {
 		});
 	}
 
-	select(key) {
+	/** Drawings load at once; the 3D model and BOM wait for the assembly summary (built once, cached). */
+	async select(key) {
 		const assembly = this.manifest.assemblies.find((row) => row.key === key);
-		this.wrapper.find(".cq-assemblies .es-pill").each((_, pill) => {
-			const is_active = pill.dataset.key === key;
-			pill.dataset.state = is_active ? "active" : "inactive";
-			pill.setAttribute("aria-checked", String(is_active));
-		});
+		this.selected = key;
+		this.mark_selected(key);
 		this.clear();
-		this.render_notes(assembly);
-		const parts = get_parts(assembly.bom);
-		const context = {
-			request: this.request,
-			assembly,
-			parts,
-			on_hover: (index) => this.highlight(index),
-		};
+		const context = { request: this.request, assembly, parts: new Map() };
+		context.on_hover = (indexes) => this.highlight(indexes);
 		const container = this.wrapper.find(".cq-panels");
 		this.step_panel = new StepPanel(container, context);
 		this.views = [
@@ -76,41 +68,68 @@ export class PreviewPanel {
 			new DxfPanel(container, context),
 			new PdfPanel(container, context),
 		];
-		if (assembly.bom) {
+		this.views.slice(1).forEach((view) => view.load());
+		this.step_panel.body.html(
+			`<div class="es-skeleton cq-skeleton" aria-hidden="true"></div>`
+		);
+		const summary = await this.get_summary(assembly);
+		if (this.selected !== key || !summary) {
+			return;
+		}
+		this.render_notes(assembly, summary);
+		context.parts = get_parts(summary.bom);
+		this.step_panel.load();
+		if (summary.bom) {
 			this.bom_table = new BomTable(
 				this.wrapper.find(".cq-bom"),
-				assembly.bom,
-				parts,
+				summary.bom,
+				context.parts,
 				context
 			);
 			this.views.push(this.bom_table);
 		}
-		this.views.filter((view) => view.load).forEach((view) => view.load());
 	}
 
-	highlight(index) {
-		this.step_panel?.highlight(index);
-		this.bom_table?.highlight(index);
+	async get_summary(assembly) {
+		if (!assembly.summary || assembly.summary.retry) {
+			try {
+				assembly.summary = await get_assembly_summary(this.request, assembly.key);
+			} catch (error) {
+				this.wrapper.find(".cq-assembly-notes").html(get_badge(error.message, "red"));
+				return null;
+			}
+		}
+		return assembly.summary;
 	}
 
-	render_notes(assembly) {
+	mark_selected(key) {
+		this.wrapper.find(".cq-assemblies .es-pill").each((_, pill) => {
+			const is_active = pill.dataset.key === key;
+			pill.dataset.state = is_active ? "active" : "inactive";
+			pill.setAttribute("aria-checked", String(is_active));
+		});
+		this.wrapper.find(".cq-assembly-notes").empty();
+	}
+
+	/** Highlight the solids of one BOM row (all copies of a quantity > 1 row); a solid index maps to its row. */
+	highlight(indexes) {
+		this.step_panel?.highlight(indexes);
+		this.bom_table?.highlight(indexes);
+	}
+
+	render_notes(assembly, summary) {
 		const notes = [];
-		if (assembly.bom) {
-			const { drawing_number, revision, description } = assembly.bom;
-			notes.push(
-				`<span class="cq-drawing">${escape(
-					`${drawing_number} Rev ${revision} · ${description}`
-				)}</span>`
-			);
+		if (summary.bom) {
+			const { drawing_number, revision, description } = summary.bom;
+			const text = `${drawing_number} Rev ${revision} · ${description}`;
+			notes.push(`<span class="cq-drawing">${escape(text)}</span>`);
 		}
-		if (assembly.error) {
-			notes.push(`<span class="es-badge" data-theme="red">${escape(assembly.error)}</span>`);
+		for (const error of [assembly.error, summary.error].filter(Boolean)) {
+			notes.push(get_badge(error, summary.retry ? "amber" : "red"));
 		}
-		for (const flag of assembly.flags) {
-			const theme = FLAG_THEMES[flag.severity] || "gray";
+		for (const flag of summary.flags) {
 			const title = [flag.part_number, flag.message].filter(Boolean).join(": ");
-			notes.push(`<span class="es-badge" data-theme="${theme}" title="${escape(title)}">
-				${escape(flag.code)}</span>`);
+			notes.push(get_badge(flag.code, FLAG_THEMES[flag.severity] || "gray", title));
 		}
 		this.wrapper.find(".cq-assembly-notes").html(notes.join(""));
 	}
@@ -130,20 +149,29 @@ export class PreviewPanel {
 	}
 
 	destroy() {
+		this.selected = null;
 		this.clear();
 		this.wrapper.empty();
 	}
 }
 
-/** Solid index to { label, color } for every BOM row matched to a STEP solid. */
+function get_badge(text, theme, title = "") {
+	return `<span class="es-badge" data-theme="${theme}" title="${escape(title)}">${escape(
+		text
+	)}</span>`;
+}
+
+/** Solid index to { label, color, indexes } for every BOM row matched to STEP solids. */
 function get_parts(bom) {
 	const parts = new Map();
-	const rows = (bom?.rows || []).filter((row) => row.solid_index != null);
+	const rows = (bom?.rows || []).filter((row) => row.solid_indexes.length);
 	rows.forEach((row, position) => {
-		parts.set(row.solid_index, {
+		const part = {
 			label: `${row.part_number} Rev ${row.revision} · ${row.description}`,
 			color: PART_COLORS[position % PART_COLORS.length],
-		});
+			indexes: row.solid_indexes,
+		};
+		row.solid_indexes.forEach((index) => parts.set(index, part));
 	});
 	return parts;
 }
