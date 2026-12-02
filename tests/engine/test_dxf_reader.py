@@ -8,6 +8,12 @@ from cad_quote.engine.dxf_reader import DxfReadError, read_dxf
 RECTANGLE = [(0, 0), (200, 0), (200, 100), (0, 100)]
 
 
+def _new_doc():
+	doc = ezdxf.new()
+	doc.units = 4
+	return doc
+
+
 def _add_rectangle_lines(msp) -> None:
 	for index, start in enumerate(RECTANGLE):
 		msp.add_line(start, RECTANGLE[(index + 1) % 4])
@@ -20,7 +26,7 @@ def _save(doc, tmp_path):
 
 
 def _flat_doc():
-	doc = ezdxf.new()
+	doc = _new_doc()
 	msp = doc.modelspace()
 	_add_rectangle_lines(msp)
 	msp.add_circle((50, 50), 5)
@@ -57,7 +63,7 @@ def test_dimension_or_text_entities_disqualify(tmp_path):
 
 
 def test_lwpolyline_rectangle(tmp_path):
-	doc = ezdxf.new()
+	doc = _new_doc()
 	doc.modelspace().add_lwpolyline(RECTANGLE, close=True)
 	facts = read_dxf(_save(doc, tmp_path))
 	assert facts.is_flat_pattern
@@ -67,7 +73,7 @@ def test_lwpolyline_rectangle(tmp_path):
 
 
 def test_rectangle_with_corner_arcs(tmp_path):
-	doc = ezdxf.new()
+	doc = _new_doc()
 	msp = doc.modelspace()
 	msp.add_line((10, 0), (190, 0))
 	msp.add_line((200, 10), (200, 90))
@@ -84,7 +90,7 @@ def test_rectangle_with_corner_arcs(tmp_path):
 
 
 def test_open_chain_is_not_flat(tmp_path):
-	doc = ezdxf.new()
+	doc = _new_doc()
 	msp = doc.modelspace()
 	msp.add_line((0, 0), (200, 0))
 	msp.add_line((200, 0), (200, 100))
@@ -101,7 +107,7 @@ def test_loop_outside_outer_is_not_flat(tmp_path):
 	doc.modelspace().add_circle((500, 50), 5)
 	facts = read_dxf(_save(doc, tmp_path))
 	assert not facts.is_flat_pattern
-	assert "outer" in facts.reason
+	assert "outside outer boundary" in facts.reason
 
 
 def test_unreadable_file_raises(tmp_path):
@@ -111,3 +117,63 @@ def test_unreadable_file_raises(tmp_path):
 		read_dxf(garbage)
 	with pytest.raises(DxfReadError):
 		read_dxf(tmp_path / "missing.dxf")
+
+
+def test_circle_in_l_shape_notch_is_not_flat(tmp_path):
+	doc = _new_doc()
+	doc.modelspace().add_lwpolyline([(0, 0), (100, 0), (100, 40), (40, 40), (40, 100), (0, 100)], close=True)
+	doc.modelspace().add_circle((70, 70), 5)
+	facts = read_dxf(_save(doc, tmp_path))
+	assert not facts.is_flat_pattern
+	assert "outside outer boundary" in facts.reason
+
+
+def test_duplicate_loops_are_not_flat(tmp_path):
+	doc = _new_doc()
+	doc.modelspace().add_lwpolyline(RECTANGLE, close=True)
+	doc.modelspace().add_lwpolyline(RECTANGLE, close=True)
+	facts = read_dxf(_save(doc, tmp_path))
+	assert not facts.is_flat_pattern
+	assert "duplicate/overlapping" in facts.reason
+
+
+def test_nested_concentric_hole_is_flat(tmp_path):
+	doc = _new_doc()
+	doc.modelspace().add_lwpolyline(RECTANGLE, close=True)
+	doc.modelspace().add_lwpolyline([(50, 25), (150, 25), (150, 75), (50, 75)], close=True)
+	facts = read_dxf(_save(doc, tmp_path))
+	assert facts.is_flat_pattern
+	assert facts.pierces == 2
+	assert facts.cut_length_mm.value == pytest.approx(600 + 300)
+
+
+def _rectangle_with_units(tmp_path, units):
+	doc = _new_doc()
+	doc.units = units
+	doc.modelspace().add_lwpolyline([(0, 0), (10, 0), (10, 5), (0, 5)], close=True)
+	return read_dxf(_save(doc, tmp_path))
+
+
+def test_inch_units_convert_to_mm(tmp_path):
+	facts = _rectangle_with_units(tmp_path, 1)
+	assert facts.cut_length_mm.value == pytest.approx(30 * 25.4)
+	assert facts.bbox_mm == pytest.approx((254.0, 127.0))
+
+
+def test_mm_units_unchanged(tmp_path):
+	facts = _rectangle_with_units(tmp_path, 4)
+	assert facts.cut_length_mm.value == pytest.approx(30)
+	assert facts.bbox_mm == pytest.approx((10, 5))
+
+
+def test_unitless_assumed_mm(tmp_path):
+	facts = _rectangle_with_units(tmp_path, 0)
+	assert facts.cut_length_mm.value == pytest.approx(30)
+	assert "assumed mm" in facts.cut_length_mm.source
+	assert "assumed mm" in facts.reason
+
+
+def test_unsupported_units_not_flat(tmp_path):
+	facts = _rectangle_with_units(tmp_path, 21)
+	assert not facts.is_flat_pattern
+	assert "unsupported units" in facts.reason

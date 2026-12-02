@@ -5,6 +5,7 @@ from pathlib import Path
 
 import ezdxf
 from ezdxf import bbox as dxf_bbox
+from ezdxf import units as dxf_units
 from ezdxf.path import make_path
 
 from cad_quote.engine.models import Derived, DxfFacts
@@ -108,6 +109,45 @@ def _contains(outer: Loop, inner: Loop) -> bool:
 	)
 
 
+def _outline_segments(loop: Loop) -> list[tuple]:
+	segments = []
+	for piece in loop.pieces:
+		points = list(make_path(piece.entity).flattening(TOLERANCE_MM))
+		segments.extend(pairwise(points))
+	return segments
+
+
+def _is_point_inside(point: tuple[float, float], outer: Loop) -> bool:
+	"""Even-odd ray casting against the flattened outer loop."""
+	x, y = point
+	inside = False
+	for start, end in _outline_segments(outer):
+		if (start.y > y) != (end.y > y):
+			crossing_x = start.x + (y - start.y) * (end.x - start.x) / (end.y - start.y)
+			inside = inside != (x < crossing_x)
+	return inside
+
+
+def _is_duplicate(first: Loop, second: Loop) -> bool:
+	same_box = all(abs(a - b) <= TOLERANCE_MM for a, b in zip(first.extents, second.extents, strict=True))
+	return same_box and abs(first.length - second.length) <= TOLERANCE_MM
+
+
+def _has_duplicates(loops: list[Loop]) -> bool:
+	return any(_is_duplicate(a, b) for index, a in enumerate(loops) for b in loops[index + 1 :])
+
+
+def _unit_factor(doc) -> tuple[float, str] | None:
+	"""Millimetre factor and a provenance note, or None for unsupported units."""
+	if doc.units == dxf_units.InsertUnits.Unitless:
+		return 1.0, "assumed mm: DXF is unitless"
+	try:
+		factor = dxf_units.conversion_factor(doc.units, dxf_units.InsertUnits.Millimeters)
+	except TypeError:
+		return None
+	return factor, f"converted to mm from {dxf_units.decode(doc.units)}"
+
+
 def _not_flat(reason: str) -> DxfFacts:
 	return DxfFacts(False, None, None, None, reason)
 
@@ -125,7 +165,8 @@ def _disqualifying_types(entities) -> list[str]:
 
 def read_dxf(path: Path) -> DxfFacts:
 	"""Return cut facts only if the DXF is a single closed-loop flat pattern."""
-	entities = list(_load(Path(path)).modelspace())
+	doc = _load(Path(path))
+	entities = list(doc.modelspace())
 	if not entities:
 		return _not_flat("DXF has no entities")
 	others = _disqualifying_types(entities)
@@ -135,14 +176,23 @@ def read_dxf(path: Path) -> DxfFacts:
 	loops, open_count = chain_loops([_make_piece(entity) for entity in entities])
 	if open_count:
 		return _not_flat(f"{open_count} entities form open chains, not closed loops")
-	return _facts_from_loops(loops, Path(path).name)
+	unit = _unit_factor(doc)
+	if unit is None:
+		return _not_flat(f"unsupported units (INSUNITS={doc.units})")
+	return _facts_from_loops(loops, Path(path).name, *unit)
 
 
-def _facts_from_loops(loops: list[Loop], filename: str) -> DxfFacts:
+def _facts_from_loops(loops: list[Loop], filename: str, factor: float, unit_note: str) -> DxfFacts:
 	outer = max(loops, key=lambda loop: loop.area)
-	if not all(_contains(outer, loop) for loop in loops):
-		return _not_flat("loops are not all inside a single outer loop")
+	inner_loops = [loop for loop in loops if loop is not outer]
+	if not all(_contains(outer, loop) for loop in inner_loops):
+		return _not_flat("loop outside outer boundary")
+	if _has_duplicates(loops):
+		return _not_flat("duplicate/overlapping loops")
+	if not all(_is_point_inside(loop.pieces[0].start, outer) for loop in inner_loops):
+		return _not_flat("loop outside outer boundary")
 	min_x, min_y, max_x, max_y = outer.extents
-	box = tuple(sorted((max_x - min_x, max_y - min_y), reverse=True))
-	cut = Derived(sum(loop.length for loop in loops), "measured", f"DXF {filename}: sum of {len(loops)} loop perimeters")
-	return DxfFacts(True, cut, len(loops), box, "single closed outer loop with inner cut-outs")
+	box = tuple(sorted(((max_x - min_x) * factor, (max_y - min_y) * factor), reverse=True))
+	source = f"DXF {filename}: sum of {len(loops)} loop perimeters; {unit_note}"
+	cut = Derived(sum(loop.length for loop in loops) * factor, "measured", source)
+	return DxfFacts(True, cut, len(loops), box, f"single closed outer loop with inner cut-outs ({unit_note})")
