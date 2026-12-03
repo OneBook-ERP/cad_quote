@@ -66,6 +66,34 @@ class TestQuotationRefresh(QuotationTestCase):
 		self.assertEqual(getdate(again.transaction_date), getdate(today()))
 		self.assertEqual(getdate(again.valid_till), getdate(add_days(today(), 30)))
 
+	def test_rerun_on_a_later_day_regenerates_the_payment_schedule(self):
+		quotation, request = self.quote(self.run_test_request())
+		owned_names = {line.item_code: line.name for line in quotation.items}
+		past = add_days(today(), -1)
+		frappe.db.set_value("Quotation", quotation.name, "transaction_date", past)
+		frappe.db.set_value("Payment Schedule", {"parent": quotation.name}, "due_date", past)
+		again, _ = self.quote(request)
+		self.assertEqual((again.name, again.docstatus), (quotation.name, 0))
+		self.assertEqual({line.item_code: line.name for line in again.items}, owned_names)
+		schedule = [(getdate(row.due_date), row.payment_amount) for row in again.payment_schedule]
+		self.assertEqual(schedule, [(getdate(today()), again.rounded_total or again.grand_total)])
+
+	def test_rerun_on_the_same_day_keeps_an_edited_payment_schedule(self):
+		quotation, request = self.quote(self.run_test_request())
+		half = quotation.grand_total / 2
+		quotation.set("payment_schedule", [])
+		for days in (0, 30):
+			quotation.append(
+				"payment_schedule",
+				{"due_date": add_days(today(), days), "invoice_portion": 50, "payment_amount": half},
+			)
+		quotation.save()
+		again, _ = self.quote(request)
+		self.assertEqual(
+			[getdate(row.due_date) for row in again.payment_schedule],
+			[getdate(today()), getdate(add_days(today(), 30))],
+		)
+
 	def test_opportunity_is_copied(self):
 		opportunity = self.make_opportunity()
 		request = self.run_test_request()

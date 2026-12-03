@@ -113,6 +113,8 @@ def set_quotation_header(quotation, request):
 		frappe.throw(_("Set a default Company before creating Quotations"))
 	if quotation.party_name and quotation.party_name != request.customer:
 		quotation.update(dict.fromkeys(PARTY_FIELDS))
+	if quotation.transaction_date and getdate(quotation.transaction_date) != getdate(today()):
+		quotation.set("payment_schedule", [])
 	quotation.update(
 		{
 			"quotation_to": "Customer",
