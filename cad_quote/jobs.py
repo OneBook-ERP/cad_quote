@@ -96,4 +96,4 @@ def fail_request(request_name: str, message: str):
 def commit_outside_tests():
 	"""Make the status visible to other sessions; tests keep their own transaction."""
 	if not frappe.flags.in_test:
-		frappe.db.commit()
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit - background job publishes its status to other sessions mid-run

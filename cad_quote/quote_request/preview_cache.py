@@ -16,7 +16,7 @@ HASH_CHUNK_BYTES = 1024 * 1024
 def get_file_hash(path: Path) -> str:
 	"""SHA-256 of the bytes on disk; the stored File content_hash is not trusted for cache keys."""
 	digest = hashlib.sha256()
-	with open(path, "rb") as stream:
+	with open(path, "rb") as stream:  # nosemgrep: frappe-security-file-traversal - path is File.get_full_path(), checked by is_safe_path
 		while chunk := stream.read(HASH_CHUNK_BYTES):
 			digest.update(chunk)
 	return digest.hexdigest()

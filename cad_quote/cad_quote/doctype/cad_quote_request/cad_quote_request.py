@@ -51,7 +51,7 @@ class CADQuoteRequest(Document):
 
 	def validate(self):
 		if not self.quantities:
-			self.quantities = ",".join(map(str, get_default_quantities()))
+			self.quantities = ",".join(str(quantity) for quantity in get_default_quantities())
 		try:
 			self.get_quantities()
 			set_file_rows(self)
@@ -237,7 +237,7 @@ class CADQuoteRequest(Document):
 		self.set("review_flags", [row for row in self.review_flags if row.code not in dropped])
 		for row in self.parts:
 			self.set_part_confidence(row)
-		for row in self.assemblies:
+		for row in self.assemblies:  # nosemgrep: frappe-modifying-child-tables-while-iterating - appends to review_flags, not assemblies
 			override = get_weld_override(row)
 			row.weld_length_mm = row.weld_estimated_length if override is None else override
 			row.weld_confidence = "manual" if override is not None else get_engine_confidence(row)["weld"]

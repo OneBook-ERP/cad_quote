@@ -178,7 +178,7 @@ def main(argv: list[str] | None = None) -> None:
 	arguments = sys.argv[1:] if argv is None else argv
 	if len(arguments) != 2:
 		raise SystemExit("usage: python -m cad_quote.engine.accuracy <fixtures_dir> <output.md>")
-	fixtures_dir, output = map(Path, arguments)
+	fixtures_dir, output = [Path(argument) for argument in arguments]
 	output.write_text(render_markdown(build_accuracy_report(fixtures_dir)))
 
 

@@ -235,5 +235,5 @@ def save_quotation(quotation, request):
 	except frappe.ValidationError as error:
 		frappe.clear_messages()
 		frappe.throw(
-			_("{0}: the Quotation could not be created: {1}").format(request.name, error), type(error)
+			_("{0}: the Quotation could not be created: {1}").format(request.name, str(error)), type(error)
 		)

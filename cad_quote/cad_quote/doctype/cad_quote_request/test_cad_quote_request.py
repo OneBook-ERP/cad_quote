@@ -76,7 +76,9 @@ class TestCADQuoteRequest(RequestTestCase):
 		self.assertIn("WELD_ESTIMATED", [row.code for row in request.review_flags])
 		self.assertIn("DUPLICATE_SHARED_SETUP", [row.code for row in request.review_flags])
 		for row in request.assemblies:
-			self.assertEqual(sorted(json.loads(row.tier_prices)), sorted(map(str, QUANTITIES)))
+			self.assertEqual(
+				sorted(json.loads(row.tier_prices)), sorted(str(quantity) for quantity in QUANTITIES)
+			)
 			self.assertGreater(row.quoted_unit_price, 0)
 			self.assertEqual(row.weld_confidence, "estimated")
 		self.assertTrue(all(row.part_cost > 0 for row in request.parts))

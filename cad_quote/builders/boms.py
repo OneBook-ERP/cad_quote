@@ -212,7 +212,7 @@ def cancel_bom(bom_name: str, item_code: str):
 		frappe.get_doc("BOM", bom_name).cancel()
 	except frappe.ValidationError as error:
 		frappe.throw(
-			_("Cannot replace BOM {0} of Item {1}: {2}").format(bom_name, item_code, error),
+			_("Cannot replace BOM {0} of Item {1}: {2}").format(bom_name, item_code, str(error)),
 			frappe.ValidationError,
 		)
 

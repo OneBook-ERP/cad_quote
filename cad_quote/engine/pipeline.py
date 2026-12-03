@@ -37,7 +37,8 @@ FILE_KINDS = {".pdf": "pdf", ".step": "step", ".stp": "step", ".dxf": "dxf"}
 def group_by_assembly(paths: Iterable[Path]) -> dict[str, AssemblyFiles]:
 	"""Group PDF/STEP/DXF files by base name; other files are ignored, two files of one kind raise."""
 	found: dict[str, dict[str, Path]] = defaultdict(dict)
-	for path in map(Path, paths):
+	for item in paths:
+		path = Path(item)
 		kind = FILE_KINDS.get(path.suffix.lower())
 		if kind is None:
 			continue
