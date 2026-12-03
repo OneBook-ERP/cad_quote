@@ -1,0 +1,285 @@
+{
+ "actions": [],
+ "creation": "2026-12-02 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "material_section",
+  "material",
+  "material_rate",
+  "scrap_rate",
+  "material_column",
+  "density_g_cc",
+  "blank_margin_mm",
+  "process_section",
+  "laser_rate_thick",
+  "laser_rate_thin",
+  "thick_threshold_mm",
+  "pierce_charge",
+  "bend_charge",
+  "process_column",
+  "deburr_charge",
+  "setup_charge",
+  "weld_rate_per_mm",
+  "pickling_charge",
+  "markup_section",
+  "packing_pct",
+  "overhead_pct",
+  "profit_pct",
+  "markup_column",
+  "profit_basis",
+  "round_to",
+  "quotation_section",
+  "sales_taxes_template",
+  "in_state_tax_template",
+  "out_of_state_tax_template",
+  "default_quantities",
+  "default_hsn_code",
+  "quotation_column",
+  "cad_density_g_cc"
+ ],
+ "fields": [
+  {
+   "fieldname": "material_section",
+   "fieldtype": "Section Break",
+   "label": "Material"
+  },
+  {
+   "default": "SS304",
+   "fieldname": "material",
+   "fieldtype": "Data",
+   "label": "Material",
+   "reqd": 1
+  },
+  {
+   "default": "260",
+   "fieldname": "material_rate",
+   "fieldtype": "Currency",
+   "label": "Material Rate (per kg)",
+   "reqd": 1
+  },
+  {
+   "default": "110",
+   "fieldname": "scrap_rate",
+   "fieldtype": "Currency",
+   "label": "Scrap Credit (per kg)",
+   "reqd": 1
+  },
+  {
+   "fieldname": "material_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "7.93",
+   "fieldname": "density_g_cc",
+   "fieldtype": "Float",
+   "label": "Density (g/cc)",
+   "precision": "3",
+   "reqd": 1
+  },
+  {
+   "default": "10",
+   "fieldname": "blank_margin_mm",
+   "fieldtype": "Float",
+   "label": "Blank Margin (mm)",
+   "reqd": 1
+  },
+  {
+   "fieldname": "process_section",
+   "fieldtype": "Section Break",
+   "label": "Process Rates"
+  },
+  {
+   "default": "15",
+   "fieldname": "laser_rate_thick",
+   "fieldtype": "Currency",
+   "label": "Laser Rate Thick (per m)",
+   "reqd": 1
+  },
+  {
+   "default": "12",
+   "fieldname": "laser_rate_thin",
+   "fieldtype": "Currency",
+   "label": "Laser Rate Thin (per m)",
+   "reqd": 1
+  },
+  {
+   "default": "1.5",
+   "fieldname": "thick_threshold_mm",
+   "fieldtype": "Float",
+   "label": "Thick Above (mm)",
+   "reqd": 1
+  },
+  {
+   "default": "2",
+   "fieldname": "pierce_charge",
+   "fieldtype": "Currency",
+   "label": "Pierce Charge",
+   "reqd": 1
+  },
+  {
+   "default": "15",
+   "fieldname": "bend_charge",
+   "fieldtype": "Currency",
+   "label": "Bend Charge",
+   "reqd": 1
+  },
+  {
+   "fieldname": "process_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "10",
+   "fieldname": "deburr_charge",
+   "fieldtype": "Currency",
+   "label": "Deburr Charge (per part)",
+   "reqd": 1
+  },
+  {
+   "default": "200",
+   "fieldname": "setup_charge",
+   "fieldtype": "Currency",
+   "label": "Setup Charge (per part number)",
+   "reqd": 1
+  },
+  {
+   "default": "1.2",
+   "fieldname": "weld_rate_per_mm",
+   "fieldtype": "Currency",
+   "label": "TIG Weld Rate (per mm)",
+   "reqd": 1
+  },
+  {
+   "default": "150",
+   "fieldname": "pickling_charge",
+   "fieldtype": "Currency",
+   "label": "Pickling Charge (per assembly)",
+   "reqd": 1
+  },
+  {
+   "fieldname": "markup_section",
+   "fieldtype": "Section Break",
+   "label": "Markup"
+  },
+  {
+   "default": "0.03",
+   "description": "Fraction of factory cost, 0.03 = 3%",
+   "fieldname": "packing_pct",
+   "fieldtype": "Float",
+   "label": "Packing Share",
+   "precision": "4",
+   "reqd": 1
+  },
+  {
+   "default": "0.1",
+   "description": "Fraction, 0.10 = 10%",
+   "fieldname": "overhead_pct",
+   "fieldtype": "Float",
+   "label": "Overhead Share",
+   "precision": "4",
+   "reqd": 1
+  },
+  {
+   "default": "0.25",
+   "description": "Fraction, 0.25 = 25%",
+   "fieldname": "profit_pct",
+   "fieldtype": "Float",
+   "label": "Profit Share",
+   "precision": "4",
+   "reqd": 1
+  },
+  {
+   "fieldname": "markup_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "on_cost",
+   "fieldname": "profit_basis",
+   "fieldtype": "Select",
+   "label": "Profit Basis",
+   "options": "on_cost\non_price",
+   "reqd": 1
+  },
+  {
+   "default": "5",
+   "fieldname": "round_to",
+   "fieldtype": "Currency",
+   "label": "Round Up To",
+   "reqd": 1
+  },
+  {
+   "fieldname": "quotation_section",
+   "fieldtype": "Section Break",
+   "label": "Quotation"
+  },
+  {
+   "description": "When set, every draft Quotation gets this template. Leave blank to choose by company and customer state.",
+   "fieldname": "sales_taxes_template",
+   "fieldtype": "Link",
+   "label": "Fixed tax template (overrides the location rule)",
+   "options": "Sales Taxes and Charges Template"
+  },
+  {
+   "description": "Used when the company's address and the customer's billing address are in the same state (CGST + SGST).",
+   "fieldname": "in_state_tax_template",
+   "fieldtype": "Link",
+   "label": "In-state Tax Template",
+   "options": "Sales Taxes and Charges Template"
+  },
+  {
+   "description": "Used when the company's address and the customer's billing address are in different states (IGST).",
+   "fieldname": "out_of_state_tax_template",
+   "fieldtype": "Link",
+   "label": "Out-of-state Tax Template",
+   "options": "Sales Taxes and Charges Template"
+  },
+  {
+   "default": "1,5,10,25,50",
+   "description": "Comma-separated quantity breaks",
+   "fieldname": "default_quantities",
+   "fieldtype": "Data",
+   "label": "Default Quantities",
+   "reqd": 1
+  },
+  {
+   "description": "HSN/SAC code set on the Items the builder creates. Required on GST sites that validate HSN, because assembly Items are sales items (parts are not), unless the assembly Item Group has one; blank elsewhere adds an HSN_MISSING review flag.",
+   "fieldname": "default_hsn_code",
+   "fieldtype": "Data",
+   "label": "Default HSN Code"
+  },
+  {
+   "fieldname": "quotation_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "8.0",
+   "fieldname": "cad_density_g_cc",
+   "fieldtype": "Float",
+   "label": "CAD Density for Mass Match (g/cc)",
+   "precision": "3",
+   "reqd": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-03 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "CAD Quote",
+ "name": "CAD Quote Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

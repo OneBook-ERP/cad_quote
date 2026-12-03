@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: pip install ruff==0.17.6
+      - run: ruff check .
+
+  engine-tests:
+    name: Engine tests (no Frappe)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: pip install pytest==9.2.0 openpyxl==3.1.5 pypdf==6.21.4 pdfplumber==0.11.11 pypdfium2==5.15.2 ezdxf==1.4.5 cadquery-ocp==8.0.1.1.0 Pillow==13.0.0
+      - run: python -m pytest tests/engine -q
+
+  js-checks:
+    name: JS syntax and format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: for file in $(git ls-files '*.js'); do node --check "$file"; done
+      - run: npx --yes prettier@2.8.8 --use-tabs --print-width 99 --check $(git ls-files 'cad_quote/public/js/*.js' 'cad_quote/public/js/**/*.js' '*_preview.js')
+
+  frappe-tests:
+    name: Frappe tests (MariaDB)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_ROOT_PASSWORD: travis
+        ports:
+          - 3306:3306
+        options: --health-cmd="mariadb-admin ping" --health-interval=5s --health-timeout=2s --health-retries=5
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+    env:
+      BENCH_BRANCH: version-16
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Hosts and MariaDB settings
+        run: |
+          echo "127.0.0.1 test_site" | sudo tee -a /etc/hosts
+          mysql --host 127.0.0.1 --port 3306 -u root -ptravis -e "SET GLOBAL character_set_server = 'utf8mb4'"
+          mysql --host 127.0.0.1 --port 3306 -u root -ptravis -e "SET GLOBAL collation_server = 'utf8mb4_unicode_ci'"
+      - name: Install bench
+        run: |
+          pip install frappe-bench
+          bench init --skip-redis-config-generation --skip-assets --python "$(which python)" \
+            --frappe-branch "$BENCH_BRANCH" ~/frappe-bench
+      - name: Get apps
+        working-directory: /home/runner/frappe-bench
+        run: |
+          bench get-app --branch "$BENCH_BRANCH" erpnext https://github.com/frappe/erpnext
+          bench get-app --branch "$BENCH_BRANCH" india_compliance https://github.com/resilient-tech/india-compliance
+          bench get-app cad_quote "$GITHUB_WORKSPACE"
+      - name: Create site
+        working-directory: /home/runner/frappe-bench
+        run: |
+          bench set-config -g db_host 127.0.0.1
+          bench set-config -g redis_cache redis://127.0.0.1:6379
+          bench set-config -g redis_queue redis://127.0.0.1:6379
+          bench set-config -g redis_socketio redis://127.0.0.1:6379
+          bench new-site test_site --db-root-password travis --admin-password admin --mariadb-user-host-login-scope='%'
+          bench --site test_site install-app erpnext india_compliance cad_quote
+          bench --site test_site set-config allow_tests true
+          bench --site test_site set-config developer_mode 1
+      - name: Run setup wizard (Company, Fiscal Year, charts) and seed
+        working-directory: /home/runner/frappe-bench
+        run: |
+          YEAR=$(date +%Y); [ "$(date +%m)" -lt 4 ] && YEAR=$((YEAR - 1))
+          bench --site test_site execute frappe.desk.page.setup_wizard.setup_wizard.setup_complete \
+            --kwargs "{\"args\": {\"currency\": \"INR\", \"country\": \"India\", \"timezone\": \"Asia/Kolkata\", \"language\": \"English\", \"full_name\": \"CI User\", \"email\": \"ci@example.com\", \"password\": \"admin\", \"company_name\": \"Farazon\", \"company_abbr\": \"FZN\", \"industry\": \"Manufacturing\", \"chart_of_accounts\": \"Standard\", \"fy_start_date\": \"$YEAR-04-01\", \"fy_end_date\": \"$((YEAR + 1))-03-31\", \"default_gst_rate\": \"18.0\", \"enable_audit_trail\": 0}}"
+          bench --site test_site migrate
+      - name: Enable BOM operations (Manufacturing Settings)
+        working-directory: /home/runner/frappe-bench
+        run: |
+          bench --site test_site execute frappe.db.set_single_value \
+            --args "['Manufacturing Settings', 'enable_operations_and_job_cards', 1]"
+      - name: Run tests
+        working-directory: /home/runner/frappe-bench
+        env:
+          CI: "1"
+        run: bench --site test_site run-tests --app cad_quote

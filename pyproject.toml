@@ -9,6 +9,11 @@ readme = "README.md"
 dynamic = ["version"]
 dependencies = [
     # "frappe~=16.0.0" # Installed and managed by bench.
+    "pdfplumber==0.11.11",
+    "pypdfium2==5.15.2",
+    "ezdxf==1.4.5",
+    "cadquery-ocp==8.0.1.1.0",
+    "Pillow~=13.0.0",
 ]
 
 [build-system]
@@ -17,7 +22,10 @@ build-backend = "flit_core.buildapi"
 
 # These dependencies are only installed when developer mode is enabled
 [tool.bench.dev-dependencies]
-# package_name = "~=1.1.0"
+pytest = "==9.2.0"
+openpyxl = "==3.1.5"
+pypdf = "==6.21.4"
+ruff = "==0.17.6"
 
 # These apt dependencies will be installed from Ubuntu repositories when you host your app on Frappe Cloud
 [deploy.dependencies.apt]
@@ -63,3 +71,6 @@ typing-modules = ["frappe.types.DF"]
 quote-style = "double"
 indent-style = "tab"
 docstring-code-format = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

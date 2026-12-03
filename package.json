@@ -1,0 +1,9 @@
+{
+	"name": "cad_quote",
+	"private": true,
+	"description": "Desk assets for CAD Quote: the three.js viewer of the request Preview tab",
+	"license": "MIT",
+	"dependencies": {
+		"three": "0.186.1"
+	}
+}

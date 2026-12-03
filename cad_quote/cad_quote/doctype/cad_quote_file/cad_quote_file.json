@@ -1,0 +1,59 @@
+{
+ "actions": [],
+ "creation": "2026-12-02 21:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "file",
+  "kind",
+  "assembly_key",
+  "files_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "file",
+   "fieldtype": "Attach",
+   "in_list_view": 1,
+   "label": "File",
+   "reqd": 1
+  },
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Kind",
+   "options": "\nPDF\nSTEP\nDXF\nOther",
+   "read_only": 1
+  },
+  {
+   "description": "Files sharing a key form one assembly (one PDF, STEP and DXF each); prefilled from the uploaded file name; no /, \\ or ..",
+   "fieldname": "assembly_key",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Assembly Key"
+  },
+  {
+   "description": "Digest of the file rows the last Generate read; differs when files changed since",
+   "fieldname": "files_digest",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Files Digest",
+   "no_copy": 1,
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-03 02:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "CAD Quote",
+ "name": "CAD Quote File",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

@@ -1,0 +1,74 @@
+# CodeRabbit review settings for CAD Quote (a Frappe v16 / ERPNext app by OneBook).
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+reviews:
+  profile: assertive
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  collapse_walkthrough: true
+  sequence_diagrams: false
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches:
+      - develop
+      - main
+  path_filters:
+    - "!cad_quote/public/dist/**"
+    - "!node_modules/**"
+    - "!**/*.min.js"
+    - "!yarn.lock"
+    - "!tests/fixtures/**"
+  path_instructions:
+    - path: "cad_quote/engine/**/*.py"
+      instructions: |
+        Framework-free engine: it must never import frappe. It parses UNTRUSTED customer files (PDF, STEP, DXF).
+        Check in particular:
+        - Every parse of an uploaded file is bounded in time, memory and size; no unbounded loops over file content.
+        - engine/preview runs conversions only through the sandbox child process (no direct OCP, ezdxf or pdfplumber
+          calls in a web request), with limits applied before untrusted data is parsed.
+        - Failures are loud and typed; no bare `except Exception: pass`; no silent default price.
+        - Money is rounded with the rate card rules; float noise cannot bump a price.
+    - path: "cad_quote/**/*.py"
+      instructions: |
+        Frappe v16 app. Check in particular:
+        - Permissions: every @frappe.whitelist() checks the caller's rights (frappe.has_permission / doc.check_permission)
+          before reading or writing; ignore_permissions=True is justified and never used on user-chosen records.
+        - Customer data: records and files of one customer never reach another customer (previews, Items, BOMs,
+          Quotations, print output). Previews are private Files attached to the Quotation.
+        - SQL: parameters are bound, never formatted into the query from user input; prefer frappe.qb or frappe.get_all.
+        - No frappe.db.commit() in request handlers or doc events; the background job owns its commits.
+        - Lock order is request row, Quotation lookup, Items, then BOMs; builders do not catch and commit.
+        - Upstream apps (frappe, erpnext, india_compliance) are never edited.
+        - Project style: tabs, functions around 25 lines, cyclomatic complexity of 8 or less, no abbreviations,
+          is_/has_ for booleans, comments only where the code is not obvious, no comment at the top of a file.
+    - path: "cad_quote/printing/**"
+      instructions: |
+        The print output goes to the customer. Nothing internal may reach it: review flags, request links, rate card,
+        costs, margins. Images are read only for the saved, permission-checked Quotation, never from caller-supplied
+        document fields. Escape every interpolated value; HTML fields print raw only when the app built and escaped them.
+    - path: "cad_quote/**/print_format/**"
+      instructions: |
+        Jinja print format for the customer. Escape values with `| e`; check page breaks and that Quotations not
+        created by CAD Quote still print without errors.
+    - path: "cad_quote/patches/**"
+      instructions: |
+        Patches run once per site on migrate and must be idempotent and safe on real data; only change rows CAD Quote
+        wrote. Check the entry is in patches.txt.
+    - path: "cad_quote/**/doctype/**/*.json"
+      instructions: |
+        DocType JSON is written by Frappe's DocType form. Flag hand edits that break its formatting and permission rows
+        that widen access to rates or customer data.
+    - path: "**/tests/**"
+      instructions: |
+        Frappe tests run only on a development or throwaway site. Check that tests assert behaviour (not only that a
+        mock was called), use CQTEST-prefixed records and clean them up, never save the real CAD Quote Settings, and
+        keep ERPNEXT_LINK_DEPENDENCIES in IGNORE_TEST_RECORD_DEPENDENCIES.
+    - path: "cad_quote/**/*.js"
+      instructions: |
+        Desk scripts: escape everything written into HTML (frappe.utils.escape_html), use frm.call with server-side
+        checks, and never rely on the client for permission or validation. Three.js viewers must dispose geometry,
+        materials and the WebGL context on teardown.
+chat:
+  auto_reply: true

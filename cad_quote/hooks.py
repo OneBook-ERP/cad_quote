@@ -52,7 +52,12 @@ app_license = "mit"
 # page_js = {"page" : "public/js/file.js"}
 
 # include js in doctype views
-# doctype_js = {"doctype" : "public/js/doctype.js"}
+doctype_js = {
+	"CAD Quote Request": [
+		"cad_quote/doctype/cad_quote_request/cad_quote_request_upload.js",
+		"cad_quote/doctype/cad_quote_request/cad_quote_request_preview.js",
+	]
+}
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_kanban_js = {"doctype" : "public/js/doctype_kanban.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
@@ -87,16 +92,19 @@ app_license = "mit"
 # ----------
 
 # add methods and filters to jinja environment
-# jinja = {
-# 	"methods": "cad_quote.utils.jinja_methods",
-# 	"filters": "cad_quote.utils.jinja_filters"
-# }
+jinja = {
+	"methods": [
+		"cad_quote.printing.jinja.get_cad_quote_lines",
+		"cad_quote.printing.jinja.get_cad_drawing_images",
+	]
+}
 
 # Installation
 # ------------
 
 # before_install = "cad_quote.install.before_install"
-# after_install = "cad_quote.install.after_install"
+after_install = "cad_quote.install.after_install"
+after_migrate = "cad_quote.install.after_migrate"
 
 # Uninstallation
 # ------------
