@@ -112,6 +112,14 @@ class TestPrintFormat(QuotationTestCase):
 		self.assertNotIn("revision and views", html)
 		self.assertIn(request.assemblies[0].drawing_number, html)
 
+	def test_a_failed_rerender_keeps_the_previous_previews(self):
+		quotation, request = self.quote(self.run_test_request())
+		files = get_preview_files(quotation.name)
+		with patch(f"{IMAGES}.get_assembly_images", side_effect=PreviewError("renderer broke")):
+			_, request = self.quote(request)
+		self.assertTrue(any(row.code == "PREVIEW_IMAGE_FAILED" for row in request.review_flags))
+		self.assertEqual(get_preview_files(quotation.name), files)
+
 	def test_a_quotation_not_made_by_cad_quote_prints_plain_lines(self):
 		html = self.print_html(make_plain_quotation(self.customer))
 		self.assertIn(make_manual_item(), html)

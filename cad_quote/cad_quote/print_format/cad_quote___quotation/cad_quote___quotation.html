@@ -185,7 +185,7 @@
 				<tr>
 					<td><div class="cq-label">{{ _("Item code") }}</div><div class="cq-value">{{ line.row.item_code | e }}</div></td>
 					<td><div class="cq-label">{{ _("Material") }}</div><div class="cq-value">{{ (design.material or "—") | e }}</div></td>
-					<td><div class="cq-label">{{ _("Thickness") }}</div><div class="cq-value">{{ design.thickness or "—" }}</div></td>
+					<td><div class="cq-label">{{ _("Thickness") }}</div><div class="cq-value">{{ (design.thickness or "—") | e }}</div></td>
 					<td><div class="cq-label">{{ _("Quantity") }}</div><div class="cq-value">{{ line.row.get_formatted("qty", doc) }} {{ line.row.uom | e }}</div></td>
 					<td class="cq-right"><div class="cq-label">{{ _("Unit rate") }}</div><div class="cq-value">{{ money(line.row, "rate") }}</div></td>
 				</tr>

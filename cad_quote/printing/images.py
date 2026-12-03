@@ -29,8 +29,8 @@ RENDER_ERRORS = (PreviewError, DrawingParseError, StepReadError, ValueError, OSE
 CLASH_SUFFIX = r"(?:[0-9a-f]{6})?"
 
 
-def render_preview_images(request) -> dict[str, dict[str, bytes]]:
-	"""PNG previews of each assembly by item code; an assembly that fails gets a warn flag instead.
+def render_preview_images(request) -> dict[str, dict[str, bytes] | None]:
+	"""PNG previews of each assembly by item code; an assembly that fails gets None and a warn flag.
 
 	Writes nothing but the flags, so it runs before the Quotation exists.
 	"""
@@ -43,6 +43,7 @@ def render_preview_images(request) -> dict[str, dict[str, bytes]]:
 		except RENDER_ERRORS as error:
 			message = f"customer print shows no drawing preview: {error}"
 			request.append("review_flags", get_flag_row(Flag(FLAG_CODE, "warn", message), row.drawing_number))
+			images[row.item_code] = None
 			failed = True
 	if failed:
 		request.save()
@@ -107,13 +108,17 @@ def get_cached(key: str, build):
 	return value
 
 
-def attach_quotation_images(quotation_name: str, images: dict[str, dict[str, bytes]]):
+def attach_quotation_images(quotation_name: str, images: dict[str, dict[str, bytes] | None]):
 	"""Attach previews to the Quotation as private, app-marked Files; unchanged content keeps its File.
 
-	App-marked Files of images not rendered this time (gone lines, failed renders) are removed.
+	A failed render (None) keeps that item's previous Files. Other app-marked Files not rendered this time are removed.
 	"""
 	files = get_preview_files(quotation_name)
 	for item_code, item_images in images.items():
+		if item_images is None:
+			for name in IMAGE_SOURCES:
+				files.pop((item_code, name), None)
+			continue
 		for name, content in item_images.items():
 			attach_image(quotation_name, item_code, name, content, files.pop((item_code, name), []))
 	for stale in files.values():
